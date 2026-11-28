@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -1347,7 +1348,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String importProgressDetail(
-      Object done, Object fail, Object ok, Object total) {
+    Object done,
+    Object fail,
+    Object ok,
+    Object total,
+  ) {
     return 'Imported $done / $total records, success $ok, failed $fail';
   }
 
@@ -2092,7 +2097,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String mineImportProgressSubtitle(
-      Object done, Object fail, Object ok, Object total) {
+    Object done,
+    Object fail,
+    Object ok,
+    Object total,
+  ) {
     return 'Progress: $done/$total, Success $ok, Failed $fail';
   }
 
@@ -3069,7 +3078,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String categoryMigrationConfirmMessage(
-      Object count, Object fromName, Object toName) {
+    Object count,
+    Object fromName,
+    Object toName,
+  ) {
     return 'Migrate $count transactions from \"$fromName\" to \"$toName\"?\n\nThis operation cannot be undone!';
   }
 
@@ -3081,7 +3093,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String categoryMigrationCompleteMessage(
-      Object count, Object fromName, Object toName) {
+    Object count,
+    Object fromName,
+    Object toName,
+  ) {
     return 'Successfully migrated $count transactions from \"$fromName\" to \"$toName\".';
   }
 
@@ -3647,7 +3662,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String updateInstallPackageFoundMessage(
-      String fileName, String fileSize, String time) {
+    String fileName,
+    String fileSize,
+    String time,
+  ) {
     return 'Found update package:\\n\\nFile name: $fileName\\nSize: ${fileSize}MB\\nDownload time: $time\\n\\nInstall immediately?';
   }
 
@@ -6992,7 +7010,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String attachmentExportProgressDetail(
-      int attachmentCount, int iconCount, int current, int total) {
+    int attachmentCount,
+    int iconCount,
+    int current,
+    int total,
+  ) {
     return 'Exporting $attachmentCount attachment(s) + $iconCount icon(s) ($current/$total)';
   }
 
@@ -7021,7 +7043,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String attachmentImportResult(
-      int imported, int skipped, int overwritten, int failed) {
+    int imported,
+    int skipped,
+    int overwritten,
+    int failed,
+  ) {
     return 'Imported $imported, Skipped $skipped, Overwritten $overwritten, Failed $failed';
   }
 
@@ -7813,8 +7839,7 @@ class AppLocalizationsEn extends AppLocalizations {
       locale: localeName,
       other:
           'In the past 7 days, Cloud could not accept $count local edits because of version conflicts.',
-      one:
-          'In the past 7 days, Cloud could not accept 1 local edit because of a version conflict.',
+      one: 'In the past 7 days, Cloud could not accept 1 local edit because of a version conflict.',
     );
     return '$_temp0';
   }
@@ -10327,7 +10352,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String transactionMoveConfirmMessage(
-      int count, String source, String target) {
+    int count,
+    String source,
+    String target,
+  ) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,

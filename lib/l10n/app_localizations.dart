@@ -65,7 +65,7 @@ import 'app_localizations_zh.dart';
 /// property.
 abstract class AppLocalizations {
   AppLocalizations(String locale)
-      : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
 
   final String localeName;
 
@@ -88,11 +88,11 @@ abstract class AppLocalizations {
   /// of delegates is preferred or required.
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
-    delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
-  ];
+        delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ];
 
   /// A list of this localizations delegate's supported locales.
   static const List<Locale> supportedLocales = <Locale>[
@@ -100,7 +100,7 @@ abstract class AppLocalizations {
     Locale('ko'),
     Locale('ru'),
     Locale('zh'),
-    Locale('zh', 'TW')
+    Locale('zh', 'TW'),
   ];
 
   /// No description provided for @agentQueryFlowCount.
@@ -2472,7 +2472,11 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Imported {done} / {total} records, success {ok}, failed {fail}'**
   String importProgressDetail(
-      Object done, Object fail, Object ok, Object total);
+    Object done,
+    Object fail,
+    Object ok,
+    Object total,
+  );
 
   /// No description provided for @importBackgroundImport.
   ///
@@ -3847,7 +3851,11 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Progress: {done}/{total}, Success {ok}, Failed {fail}'**
   String mineImportProgressSubtitle(
-      Object done, Object fail, Object ok, Object total);
+    Object done,
+    Object fail,
+    Object ok,
+    Object total,
+  );
 
   /// No description provided for @mineImportCompleteTitle.
   ///
@@ -5582,7 +5590,10 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Migrate {count} transactions from \"{fromName}\" to \"{toName}\"?\n\nThis operation cannot be undone!'**
   String categoryMigrationConfirmMessage(
-      Object count, Object fromName, Object toName);
+    Object count,
+    Object fromName,
+    Object toName,
+  );
 
   /// No description provided for @categoryMigrationConfirmOk.
   ///
@@ -5601,7 +5612,10 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Successfully migrated {count} transactions from \"{fromName}\" to \"{toName}\".'**
   String categoryMigrationCompleteMessage(
-      Object count, Object fromName, Object toName);
+    Object count,
+    Object fromName,
+    Object toName,
+  );
 
   /// No description provided for @categoryMigrationFailedTitle.
   ///
@@ -6640,7 +6654,10 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Found update package:\\n\\nFile name: {fileName}\\nSize: {fileSize}MB\\nDownload time: {time}\\n\\nInstall immediately?'**
   String updateInstallPackageFoundMessage(
-      String fileName, String fileSize, String time);
+    String fileName,
+    String fileSize,
+    String time,
+  );
 
   /// No description provided for @updateMultiplePackagesFoundMessage.
   ///
@@ -12587,7 +12604,11 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Exporting {attachmentCount} attachment(s) + {iconCount} icon(s) ({current}/{total})'**
   String attachmentExportProgressDetail(
-      int attachmentCount, int iconCount, int current, int total);
+    int attachmentCount,
+    int iconCount,
+    int current,
+    int total,
+  );
 
   /// No description provided for @attachmentExportSuccess.
   ///
@@ -12630,7 +12651,11 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Imported {imported}, Skipped {skipped}, Overwritten {overwritten}, Failed {failed}'**
   String attachmentImportResult(
-      int imported, int skipped, int overwritten, int failed);
+    int imported,
+    int skipped,
+    int overwritten,
+    int failed,
+  );
 
   /// No description provided for @attachmentImportFailed.
   ///
@@ -19330,8 +19355,9 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
   }
 
   throw FlutterError(
-      'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
-      'an issue with the localizations generation tool. Please file an issue '
-      'on GitHub with a reproducible sample app and the gen-l10n configuration '
-      'that was used.');
+    'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
+    'an issue with the localizations generation tool. Please file an issue '
+    'on GitHub with a reproducible sample app and the gen-l10n configuration '
+    'that was used.',
+  );
 }

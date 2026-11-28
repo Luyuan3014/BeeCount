@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -1408,7 +1409,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String importProgressDetail(
-      Object done, Object fail, Object ok, Object total) {
+    Object done,
+    Object fail,
+    Object ok,
+    Object total,
+  ) {
     return 'Обработано: $done из $total, успешно — $ok, с ошибками — $fail';
   }
 
@@ -2192,7 +2197,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String mineImportProgressSubtitle(
-      Object done, Object fail, Object ok, Object total) {
+    Object done,
+    Object fail,
+    Object ok,
+    Object total,
+  ) {
     return 'Прогресс: $done/$total, успешно: $ok, ошибок: $fail';
   }
 
@@ -3199,7 +3208,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String categoryMigrationConfirmMessage(
-      Object count, Object fromName, Object toName) {
+    Object count,
+    Object fromName,
+    Object toName,
+  ) {
     return 'Перенести транзакции из категории «$fromName» в категорию «$toName»? Количество: $count.\n\nОтменить перенос нельзя!';
   }
 
@@ -3211,7 +3223,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String categoryMigrationCompleteMessage(
-      Object count, Object fromName, Object toName) {
+    Object count,
+    Object fromName,
+    Object toName,
+  ) {
     return 'Транзакции перенесены из категории «$fromName» в категорию «$toName». Количество: $count.';
   }
 
@@ -3788,7 +3803,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String updateInstallPackageFoundMessage(
-      String fileName, String fileSize, String time) {
+    String fileName,
+    String fileSize,
+    String time,
+  ) {
     return 'Найден пакет обновления:\\n\\nИмя файла: $fileName\\nРазмер: $fileSize МБ\\nВремя скачивания: $time\\n\\nУстановить сейчас?';
   }
 
@@ -7281,7 +7299,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String attachmentExportProgressDetail(
-      int attachmentCount, int iconCount, int current, int total) {
+    int attachmentCount,
+    int iconCount,
+    int current,
+    int total,
+  ) {
     return 'Экспорт: вложений — $attachmentCount, значков — $iconCount ($current/$total)';
   }
 
@@ -7310,7 +7332,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String attachmentImportResult(
-      int imported, int skipped, int overwritten, int failed) {
+    int imported,
+    int skipped,
+    int overwritten,
+    int failed,
+  ) {
     return 'Импортировано: $imported, пропущено: $skipped, перезаписано: $overwritten, ошибок: $failed';
   }
 
@@ -8166,8 +8192,7 @@ class AppLocalizationsRu extends AppLocalizations {
       locale: localeName,
       other:
           'In the past 7 days, Cloud could not accept $count local edits because of version conflicts.',
-      one:
-          'In the past 7 days, Cloud could not accept 1 local edit because of a version conflict.',
+      one: 'In the past 7 days, Cloud could not accept 1 local edit because of a version conflict.',
     );
     return '$_temp0';
   }
@@ -10868,7 +10893,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String transactionMoveConfirmMessage(
-      int count, String source, String target) {
+    int count,
+    String source,
+    String target,
+  ) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,

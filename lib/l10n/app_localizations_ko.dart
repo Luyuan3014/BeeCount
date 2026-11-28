@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -1332,7 +1333,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String importProgressDetail(
-      Object done, Object fail, Object ok, Object total) {
+    Object done,
+    Object fail,
+    Object ok,
+    Object total,
+  ) {
     return '$total건 중 $done건 가져옴, 성공 $ok, 실패 $fail';
   }
 
@@ -2068,7 +2073,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String mineImportProgressSubtitle(
-      Object done, Object fail, Object ok, Object total) {
+    Object done,
+    Object fail,
+    Object ok,
+    Object total,
+  ) {
     return '진행: $done/$total, 성공 $ok, 실패 $fail';
   }
 
@@ -2994,7 +3003,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String categoryMigrationConfirmMessage(
-      Object count, Object fromName, Object toName) {
+    Object count,
+    Object fromName,
+    Object toName,
+  ) {
     return '\"$fromName\"의 거래 $count건을 \"$toName\"(으)로 마이그레이션하시겠습니까?\n\n이 작업은 되돌릴 수 없습니다!';
   }
 
@@ -3006,7 +3018,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String categoryMigrationCompleteMessage(
-      Object count, Object fromName, Object toName) {
+    Object count,
+    Object fromName,
+    Object toName,
+  ) {
     return '\"$fromName\"의 거래 $count건을 \"$toName\"(으)로 마이그레이션했습니다.';
   }
 
@@ -3562,7 +3577,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String updateInstallPackageFoundMessage(
-      String fileName, String fileSize, String time) {
+    String fileName,
+    String fileSize,
+    String time,
+  ) {
     return '업데이트 패키지를 발견했습니다:\\n\\n파일명: $fileName\\n크기: ${fileSize}MB\\n다운로드 시각: $time\\n\\n지금 설치하시겠습니까?';
   }
 
@@ -6800,7 +6818,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String attachmentExportProgressDetail(
-      int attachmentCount, int iconCount, int current, int total) {
+    int attachmentCount,
+    int iconCount,
+    int current,
+    int total,
+  ) {
     return '첨부파일 $attachmentCount개 + 아이콘 $iconCount개 내보내는 중 ($current/$total)';
   }
 
@@ -6828,7 +6850,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String attachmentImportResult(
-      int imported, int skipped, int overwritten, int failed) {
+    int imported,
+    int skipped,
+    int overwritten,
+    int failed,
+  ) {
     return '가져옴 $imported개, 건너뜀 $skipped개, 덮어씀 $overwritten개, 실패 $failed개';
   }
 
@@ -7603,8 +7629,7 @@ class AppLocalizationsKo extends AppLocalizations {
       locale: localeName,
       other:
           'In the past 7 days, Cloud could not accept $count local edits because of version conflicts.',
-      one:
-          'In the past 7 days, Cloud could not accept 1 local edit because of a version conflict.',
+      one: 'In the past 7 days, Cloud could not accept 1 local edit because of a version conflict.',
     );
     return '$_temp0';
   }
@@ -10106,7 +10131,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String transactionMoveConfirmMessage(
-      int count, String source, String target) {
+    int count,
+    String source,
+    String target,
+  ) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,

@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -1315,7 +1316,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String importProgressDetail(
-      Object done, Object fail, Object ok, Object total) {
+    Object done,
+    Object fail,
+    Object ok,
+    Object total,
+  ) {
     return '已完成：$done/$total，成功 $ok，失败 $fail';
   }
 
@@ -2050,7 +2055,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String mineImportProgressSubtitle(
-      Object done, Object fail, Object ok, Object total) {
+    Object done,
+    Object fail,
+    Object ok,
+    Object total,
+  ) {
     return '进度：$done/$total，成功 $ok，失败 $fail';
   }
 
@@ -2967,7 +2976,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String categoryMigrationConfirmMessage(
-      Object count, Object fromName, Object toName) {
+    Object count,
+    Object fromName,
+    Object toName,
+  ) {
     return '确定要将「$fromName」的 $count 笔交易迁移到「$toName」吗？\n\n此操作不可撤销！';
   }
 
@@ -2979,7 +2991,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String categoryMigrationCompleteMessage(
-      Object count, Object fromName, Object toName) {
+    Object count,
+    Object fromName,
+    Object toName,
+  ) {
     return '成功将 $count 笔交易从「$fromName」迁移到「$toName」。';
   }
 
@@ -3531,7 +3546,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String updateInstallPackageFoundMessage(
-      String fileName, String fileSize, String time) {
+    String fileName,
+    String fileSize,
+    String time,
+  ) {
     return '找到更新包：\n\n文件名：$fileName\n大小：${fileSize}MB\n下载时间：$time\n\n是否立即安装？';
   }
 
@@ -6686,7 +6704,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String attachmentExportProgressDetail(
-      int attachmentCount, int iconCount, int current, int total) {
+    int attachmentCount,
+    int iconCount,
+    int current,
+    int total,
+  ) {
     return '正在导出 $attachmentCount 个附件 + $iconCount 个图标 ($current/$total)';
   }
 
@@ -6714,7 +6736,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String attachmentImportResult(
-      int imported, int skipped, int overwritten, int failed) {
+    int imported,
+    int skipped,
+    int overwritten,
+    int failed,
+  ) {
     return '导入 $imported 张，跳过 $skipped 张，覆盖 $overwritten 张，失败 $failed 张';
   }
 
@@ -9859,7 +9885,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String transactionMoveConfirmMessage(
-      int count, String source, String target) {
+    int count,
+    String source,
+    String target,
+  ) {
     return '将 $count 笔账单从「$source」移动到「$target」。';
   }
 
@@ -11716,7 +11745,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String importProgressDetail(
-      Object done, Object fail, Object ok, Object total) {
+    Object done,
+    Object fail,
+    Object ok,
+    Object total,
+  ) {
     return '已完成：$done/$total，成功 $ok，失敗 $fail';
   }
 
@@ -12451,7 +12484,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String mineImportProgressSubtitle(
-      Object done, Object fail, Object ok, Object total) {
+    Object done,
+    Object fail,
+    Object ok,
+    Object total,
+  ) {
     return '進度：$done/$total，成功 $ok，失敗 $fail';
   }
 
@@ -13368,7 +13405,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String categoryMigrationConfirmMessage(
-      Object count, Object fromName, Object toName) {
+    Object count,
+    Object fromName,
+    Object toName,
+  ) {
     return '確定要將「$fromName」的 $count 筆交易遷移到「$toName」嗎？\n\n此操作不可撤銷！';
   }
 
@@ -13380,7 +13420,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String categoryMigrationCompleteMessage(
-      Object count, Object fromName, Object toName) {
+    Object count,
+    Object fromName,
+    Object toName,
+  ) {
     return '成功將 $count 筆交易從「$fromName」遷移到「$toName」。';
   }
 
@@ -13932,7 +13975,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String updateInstallPackageFoundMessage(
-      String fileName, String fileSize, String time) {
+    String fileName,
+    String fileSize,
+    String time,
+  ) {
     return '找到更新包：\n\n檔案名：$fileName\n大小：${fileSize}MB\n下載時間：$time\n\n是否立即安裝？';
   }
 
@@ -17088,7 +17134,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String attachmentExportProgressDetail(
-      int attachmentCount, int iconCount, int current, int total) {
+    int attachmentCount,
+    int iconCount,
+    int current,
+    int total,
+  ) {
     return '正在匯出 $attachmentCount 個附件 + $iconCount 個圖標 ($current/$total)';
   }
 
@@ -17116,7 +17166,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String attachmentImportResult(
-      int imported, int skipped, int overwritten, int failed) {
+    int imported,
+    int skipped,
+    int overwritten,
+    int failed,
+  ) {
     return '匯入 $imported 張，跳過 $skipped 張，覆蓋 $overwritten 張，失敗 $failed 張';
   }
 
@@ -20092,7 +20146,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String transactionMoveConfirmMessage(
-      int count, String source, String target) {
+    int count,
+    String source,
+    String target,
+  ) {
     return '將 $count 筆帳單從「$source」移至「$target」。';
   }
 
