@@ -29,7 +29,7 @@ android {
     namespace = "com.tntlikely.beecount"
     compileSdk = 36
     // Keep in sync with plugins' required NDK to avoid build warnings/errors.
-    ndkVersion = "27.0.12077973"
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -50,9 +50,9 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 24
-        // 硬编码 36(Android 16):Google Play 自 2026-11-01 起要求 targetSdk >= 36,
-        // 而当前锁定的 Flutter 3.27.3 内置 flutter.targetSdkVersion 仍为 35。
-        // 升 Flutter 后可考虑改回 flutter.targetSdkVersion。
+        // 固定 36(Android 16)：Flutter 3.50 已默认 targetSdk 36，这里显式固定，
+        // 避免未来模板变化导致 Play 目标版本回退。
+        // 若需跟随 Flutter 默认值，可改为 flutter.targetSdkVersion。
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName

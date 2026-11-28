@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 0.0.1
 
 environment:
-  sdk: ^3.6.0
+  sdk: ^3.14.0
 
 dependencies:
   flutter:
@@ -17,7 +17,7 @@ dependencies:
   sqlite3_flutter_libs: ^0.5.24
   path_provider: ^2.1.4
   path: ^1.9.0
-  intl: ">=0.19.0 <0.21.0"
+  intl: ^0.20.2
   decimal: ^3.0.0
   fl_chart: ^0.68.0
   shared_preferences: ^2.3.2
@@ -44,11 +44,8 @@ dependencies:
   visibility_detector: ^0.4.0+2
   reorderable_grid_view: ^2.2.8
   excel: ^4.0.6
-  # 注:pub.dev 最新为 0.9.3,但其 environment.sdk 要求 Dart >=3.10.0 / Flutter
-  # >=3.38.1,超出本项目当前锁定的 Flutter 3.27.3 / Dart 3.6.1(会导致
-  # pub get 直接解析失败)。0.9.3 相对 0.9.2+1 唯一变化是 iOS UIScene
-  # Lifecycle 支持,与本阶段(P0/P1 纯 Dart)无关,故锁定为兼容当前工具链的
-  # 最新版 0.9.2+1。
+  # home_widget 0.9.3+ 要求 Flutter >=3.38.1；当前项目已升级到 Flutter 3.50.1，
+  # 可直接跟随 0.9.x 补丁版本，无需再锁定在 0.9.2+1。
   home_widget: ^0.9.2
   image_picker: ^1.1.2
   flutter_image_compress: ^2.3.0
@@ -62,13 +59,11 @@ dependencies:
   archive: ^3.6.1
   # 打赏(IAP)只在 iOS 提供,Android 从不显示入口(见 mine_page.dart / donation_service.dart)。
   # 这里故意不依赖 `in_app_purchase` 联合插件:它会把 in_app_purchase_android
-  # 一并打进 AAB,从而带入 com.android.billingclient。Google Play 要求结算库
-  # >= 8.0.0(2026-11-01 截止),而官方插件升到 billing 8 的版本
-  # (in_app_purchase_android 0.5.0)要求 Flutter >= 3.38 / Dart ^3.10,
-  # 远超本项目锁定的 Flutter 3.27.3。既然 Android 根本不用结算,索性只依赖
-  # iOS 专属实现,让 AAB 里彻底不含结算库 —— 该策略要求随之不适用。
+  # 一并打进 AAB,从而带入 com.android.billingclient。当前 Flutter 3.50.1 已满足
+  # billing 8 插件要求,但 Android 端没有内购需求,仍只依赖 iOS 专属实现,
+  # 让 AAB 里彻底不含结算库。
   # ⚠️ 若将来要在 Android 上做内购(如付费皮肤),需改回 `in_app_purchase`
-  #    联合插件,并同步升级 Flutter 以获得 billing 8+ 的实现。
+  #    联合插件,并接入 billing 8+ 的实现。
   in_app_purchase_storekit: ^0.3.6
   in_app_purchase_platform_interface: ^1.4.0
   flutter_ai_kit:

@@ -75,3 +75,9 @@ design-prototypes/
 # Local official package checkouts
 /.official/
 /pubspec_overrides.yaml
+
+# FVM SDK symlink
+.fvm/
+
+# Flutter golden test failure artifacts
+/test/widgets/failures/

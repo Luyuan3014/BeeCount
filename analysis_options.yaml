@@ -4,3 +4,6 @@ analyzer:
   exclude:
     - .docs/**
     - tool/official_app/**
+    - build/**
+    - android/**
+    - ios/**
