@@ -34,7 +34,7 @@ jobs:
           python-version: '3.12'
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.27.3'
+          flutter-version: '3.50.1'
           cache: true
       - name: 安装 Cloud 依赖
         run: |
