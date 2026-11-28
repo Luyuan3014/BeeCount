@@ -31,7 +31,7 @@
 | Android minSdk | 本地 24 / 上游 APK 23 | 24 |
 | Android compileSdk / targetSdk | 36 / 36 | 36 / 36 |
 | AGP / Gradle / Kotlin | 8.12.1 / 8.13 / 2.2.0 | 9.3.1 / 9.5.0 / 2.4.20（已调整） |
-| JDK | 17 | 17 |
+| JDK | 21 | 21 |
 | Android SDK | 36.1.0 | 36.1.0 |
 | NDK | 27.0.12077973 | 28.2.13676358（已调整） |
 | 本地化 | Flutter 3.38.4 生成 | 用 3.50.1 重新生成 |
@@ -254,22 +254,25 @@ flutter --version
 | 2026-11-28 | Phase 2 | 完成 | `flutter pub get` 更新 235 个依赖；lock 使用 pub.dev |
 | 2026-11-28 | Phase 3 | 完成 | `flutter analyze --no-pub lib test`：0 error / 7 warning / 831 info |
 | 2026-11-28 | Phase 4 | 完成 | 3.50.1 重新生成 l10n，二次生成无 diff |
-| 2026-11-28 | Phase 5 | 部分完成 | Debug APK 构建成功；设备冒烟待执行 |
-| 2026-11-28 | Phase 6 | 未通过 | 运行至 2810 passed / 5 skipped / 29 failed 时仍有测试卡住（v4_maintenance），已中止；详见第 8 节 |
+| 2026-11-28 | Phase 5 | 完成 | Debug + Release APK 构建成功；Pixel 9 Pro 模拟器已安装并启动 onboarding |
+| 2026-11-28 | Phase 6 | 部分通过 | 2869 passed / 5 skipped / 9 failed；详见第 8 节 |
 | 2026-11-28 | Phase 7 | 完成 | CI、README、CONTRIBUTING、release 与本地化文档已更新 |
-| 2026-11-28 | Phase 8 | 部分完成 | 静态检查与 Android 构建通过；iOS 与测试待后续 |
+| 2026-11-28 | Phase 8 | 部分完成 | 静态检查、Android Debug/Release 构建通过；测试与 iOS 待后续 |
 
 ## 8. 验收结论
 
 - 最终 Flutter / Dart 版本：Flutter 3.50.1 / Dart 3.14.0
 - `flutter analyze --no-pub lib test`：0 error，7 warning，831 info
-- `flutter test`：运行至 2810 passed / 5 skipped / 29 failed 时仍有测试卡住（v4_maintenance），已中止；可复现的失败包括：
-  - `test/widgets/v4_line_chart_test.dart` 4 个历史 golden 像素差（约 2.18%–2.35%），属于 Flutter 引擎渲染差异；
-  - `test/widgets/v4_maintenance_test.dart` 的 compact 过滤条在 406px 宽度下换行（3.27 基线为单行）；
-  - 其余失败需在 CI 或单文件顺序运行中复核，不能简单归因于业务回归。
-- Android 构建：`flutter build apk --debug --flavor dev --no-pub` 成功；APK 包名 `com.tntlikely.beecount.custom`，minSdk 24，targetSdk 36。
+- `flutter test`：2869 passed / 5 skipped / 9 failed。剩余失败集中在：
+  - `test/agent/tools/local_agent_tool_gateway_test.dart` 的本地日历分组（当前机器时区差异）；
+  - `test/widgets/v4_cloud_configuration_test.dart` 的 MockClient 连接测试（2 项）；
+  - `test/widgets/v4_home_binding_test.dart` 的键盘高度测试（1 项）；
+  - `test/widgets/v4_line_icon_assets_test.dart` 的图标资产白名单（1 项）；
+  - `test/widgets/v4_maintenance_test.dart` 的 4 项并行运行失败（该文件单独运行 48 项全部通过）。
+- Android 构建：`flutter build apk --debug --flavor dev --no-pub` 成功；`flutter build apk --release --flavor prod` 成功（`app-prod-release.apk` 53.8 MB）；包名 `com.tntlikely.beecount.custom`，minSdk 24，targetSdk 36。
+- Android 冒烟：Pixel 9 Pro 模拟器安装 Debug APK，App 正常启动到语言选择 onboarding，无崩溃日志。
 - iOS 验证：未在 Windows 本机执行，必须在 macOS CI/真机验证 Xcode 26.3、CocoaPods 1.16.2 与 StoreKit。
 - 已知遗留问题：
   - Flutter 3.50 将 `package:flutter/material.dart` 标记为弃用，迁移到 `material_ui` 是后续独立任务；
-  - 全量测试的 golden 基线与字体布局需要单独更新；
-  - Flutter 3.50 对 Kotlin Gradle Plugin 的迁移警告（插件侧尚未全部支持 Built-in Kotlin），当前构建仍可通过。
+  - 全量测试剩余 9 项主要是 Windows 时区、MockClient 时序、并行测试隔离和图标资产白名单问题；
+  - Flutter 3.50 对 Kotlin Gradle Plugin 的迁移警告（插件侧尚未全部支持 Built-in Kotlin），当前构建仍可通过；Release 构建需 JDK 21。

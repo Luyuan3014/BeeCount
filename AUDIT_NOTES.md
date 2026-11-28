@@ -168,7 +168,7 @@
 - 已核对 `build/app/outputs/logs/manifest-merger-dev-debug-report.txt`，所有 `FileProvider`、`share_plus`、`image_picker_android`、`open_filex`、`workmanager` `android:authorities` 及通知广播 Action 均已自动隔离为 `com.tntlikely.beecount.custom.*`，与官方包 `com.tntlikely.beecount` 并存无 Provider 冲突。
 
 ### 3.2 本机 Flutter 3.50.1 构建适配项（零业务逻辑改动）
-本机默认 SDK 已升级为 Flutter `3.50.1` / Dart `3.14.0`（升级前为 Flutter 3.38.4 / Dart 3.10.3，原仓锁定 3.27.3 / Dart 3.6.1）。为使 `flutter analyze` 与 `flutter build apk --debug --flavor dev` 在本机零报错通过，做了以下构建兼容调整：
+本机默认 SDK 已升级为 Flutter `3.50.1` / Dart `3.14.0` / JDK `21`（升级前为 Flutter 3.38.4 / Dart 3.10.3，原仓锁定 3.27.3 / Dart 3.6.1）。为使 `flutter analyze` 与 `flutter build apk --debug --flavor dev` 在本机零报错通过，做了以下构建兼容调整：
 1. `pubspec.yaml` / `pubspec.lock`：`environment.sdk` 提升到 `^3.14.0`，`intl` 改为 `^0.20.2`；依赖锁按 Flutter 3.50.1 重新解析。
 2. `android/settings.gradle` / `android/gradle/wrapper/gradle-wrapper.properties`：按 Flutter 3.50 模板升级到 AGP `9.3.1`、Kotlin `2.4.20`、Gradle `9.5.0`。
 3. `android/app/build.gradle`：`minSdk = 24`、`compileSdk/targetSdk = 36`、NDK `28.2.13676358`；保留 `.custom` 包名与“蜜蜂记账 Pro”名称。
@@ -179,8 +179,9 @@
 
 ### 3.3 Gate 0 验证命令与实测结果
 - `flutter --version`：**Flutter 3.50.1 / Dart 3.14.0**。
-- `flutter analyze --no-pub lib test`：**0 error**（仅 6 条既有 warning；全仓 info 不计入门禁）。
+- `flutter analyze --no-pub lib test`：**0 error**（仅 7 条既有 warning；全仓 info 不计入门禁）。
 - `flutter build apk --debug --flavor dev --no-pub`：**构建成功**，产出 `build/app/outputs/flutter-apk/app-dev-debug.apk`。
+- `flutter build apk --release --flavor prod`：**构建成功**，产出 `build/app/outputs/flutter-apk/app-prod-release.apk`（53.8 MB，使用 JDK 21）。
 - `aapt2 dump badging` 实测输出：
   - `package: name='com.tntlikely.beecount.custom' versionCode='1' versionName='0.0.1-debug' compileSdkVersion='36'`
   - `minSdkVersion:'24'`
