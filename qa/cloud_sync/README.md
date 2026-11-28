@@ -4,7 +4,7 @@
 
 ## 本地和 CI
 
-需要 Flutter 3.27.3、Python 3.12 或更新版本、安装了 Cloud requirements 的虚拟环境，以及 PostgreSQL 的 `initdb` 和 `pg_ctl`。Cloud checkout 的 `.venv` 可直接复用，也可指定 `--cloud-python`、`--postgres-bin`。脚本为每轮创建数据库、私有文件目录、账号与服务，不连接已有 Cloud。
+需要 Flutter 3.50.1、Python 3.12 或更新版本、安装了 Cloud requirements 的虚拟环境，以及 PostgreSQL 的 `initdb` 和 `pg_ctl`。Cloud checkout 的 `.venv` 可直接复用，也可指定 `--cloud-python`、`--postgres-bin`。脚本为每轮创建数据库、私有文件目录、账号与服务，不连接已有 Cloud。
 
 ```sh
 python3 scripts/qa/cloud_sync_baseline.py run --database both \

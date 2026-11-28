@@ -243,7 +243,7 @@ git push origin feature/your-feature-name
 
 ### 系统要求
 
-- **Flutter SDK**: 3.27.0 或更高版本
+- **Flutter SDK**: 3.50.1 或更高版本
 - **Dart SDK**: 3.6.0 或更高版本
 - **IDE**: VS Code 或 Android Studio（推荐安装 Flutter 插件）
 - **操作系统**: macOS, Linux, 或 Windows

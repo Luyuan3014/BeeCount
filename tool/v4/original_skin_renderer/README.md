@@ -1,5 +1,7 @@
 # 原版动态皮肤独立渲染器
 
+> 注意：本工具固定使用 Flutter 3.27.3 复现历史页面基线；主工程已升级到 Flutter 3.50.1，日常开发/构建请以根目录 `.fvmrc` 为准。
+
 仅供相邻设计仓 `../BeeCount-Design/card-refresh/boards/skin-application-review.html` 确认皮肤应用方式。这个入口不导入 BeeCount App、数据库、Provider、Cloud 或 AI，不生成或安装 APK，也不改变产品默认无皮肤设置。
 
 ## 本地重建

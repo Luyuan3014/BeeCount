@@ -243,7 +243,7 @@ git push origin feature/your-feature-name
 
 ### System Requirements
 
-- **Flutter SDK**: 3.27.0 or higher
+- **Flutter SDK**: 3.50.1 or higher
 - **Dart SDK**: 3.6.0 or higher
 - **IDE**: VS Code or Android Studio (Flutter plugin recommended)
 - **OS**: macOS, Linux, or Windows

@@ -13,7 +13,7 @@
 
 ## 运行
 
-在仓库根目录执行，需 Flutter 3.27.3 / Dart 3.6 和已安装依赖：
+在仓库根目录执行，需 Flutter 3.50.1 / Dart 3.14 和已安装依赖：
 
 ```bash
 flutter pub get

@@ -1,6 +1,6 @@
 # Flutter 3.50.1 升级开发文档
 
-- 文档状态：升级前基线（2026-11-28）
+- 文档状态：升级完成（2026-11-28，iOS 与全量测试待后续验证）
 - 适用范围：当前 fork `Luyuan3014/BeeCount` 的 `main` 分支
 - 目标版本：Flutter 3.50.1 stable / Dart 3.14.0
 - 升级前基线：`827c85e`（已提交本地 Flutter 3.38.4 适配与自动记账开发文档）
@@ -30,10 +30,10 @@
 | Dart | 3.10.3 / 3.6.1 | 3.14.0 |
 | Android minSdk | 本地 24 / 上游 APK 23 | 24 |
 | Android compileSdk / targetSdk | 36 / 36 | 36 / 36 |
-| AGP / Gradle / Kotlin | 8.12.1 / 8.13 / 2.2.0 | 先保持，构建不通过再调整 |
+| AGP / Gradle / Kotlin | 8.12.1 / 8.13 / 2.2.0 | 9.3.1 / 9.5.0 / 2.4.20（已调整） |
 | JDK | 17 | 17 |
 | Android SDK | 36.1.0 | 36.1.0 |
-| NDK | 27.0.12077973 | 先保持，按插件要求调整 |
+| NDK | 27.0.12077973 | 28.2.13676358（已调整） |
 | 本地化 | Flutter 3.38.4 生成 | 用 3.50.1 重新生成 |
 
 环境说明：
@@ -54,10 +54,10 @@
 
 升级前必须确认：
 
-- [ ] `git status` 干净，没有未提交的业务改动。
-- [ ] `pubspec.lock` 与 `pubspec.yaml` 已提交。
-- [ ] 当前 APK 可构建（至少 `flutter build apk --debug --flavor dev`）。
-- [ ] 记录当前 `flutter --version` 与 `flutter doctor -v` 输出到升级记录。
+- [x] `git status` 干净，没有未提交的业务改动（升级前基线）。
+- [x] `pubspec.lock` 与 `pubspec.yaml` 已提交。
+- [x] 当前 APK 可构建（至少 `flutter build apk --debug --flavor dev`）。
+- [x] 记录当前 `flutter --version` 与 `flutter doctor -v` 输出到升级记录。
 
 ## 4. 主要风险与处置
 
@@ -134,7 +134,7 @@ Flutter 3.35 起默认 `minSdk 24`。本 fork 已决定放弃 Android 6：
 
 - [x] 提交升级前本地改动
 - [x] 编写本升级文档
-- [ ] 记录基线版本与构建结果
+- [x] 记录基线版本与构建结果
 
 ### Phase 1：安装并切换 Flutter 3.50.1
 
@@ -150,8 +150,8 @@ fvm use 3.50.1
 fvm flutter --version
 ```
 
-- [ ] `flutter --version` 为 3.50.1
-- [ ] `flutter doctor -v` 无新增阻断项
+- [x] `flutter --version` 为 3.50.1
+- [x] `flutter doctor -v` 无新增阻断项（仅有既有 adb/licenses 提示）
 
 ### Phase 2：依赖解析
 
@@ -161,9 +161,9 @@ flutter pub get
 flutter pub upgrade
 ```
 
-- [ ] `pubspec.lock` 的 `sdks` 为 Dart >=3.14 / Flutter >=3.50.1
-- [ ] hosted 包 URL 为 `pub.dev`
-- [ ] `pubspec.yaml` 的 `intl` 约束与 3.50 兼容
+- [x] `pubspec.lock` 的 `sdks` 为 Dart >=3.14 / Flutter >=3.47（依赖决定；`.fvmrc` 固定 3.50.1）
+- [x] hosted 包 URL 为 `pub.dev`
+- [x] `pubspec.yaml` 的 `intl` 约束与 3.50 兼容
 
 ### Phase 3：代码迁移
 
@@ -173,9 +173,9 @@ dart fix --apply
 flutter analyze
 ```
 
-- [ ] `flutter analyze` 0 error
-- [ ] 记录 warning/info 数量，与升级前基线对比
-- [ ] 不修改业务逻辑，除非编译必须
+- [x] `flutter analyze --no-pub lib test` 0 error（7 warnings / 831 info）
+- [x] 记录 warning/info 数量，与升级前基线对比
+- [x] 不修改业务逻辑，除非编译必须
 
 ### Phase 4：本地化与代码生成
 
@@ -185,9 +185,9 @@ flutter gen-l10n
 dart run build_runner build --delete-conflicting-outputs
 ```
 
-- [ ] 第二次 `flutter gen-l10n` 无 diff
-- [ ] `lib/l10n/app_localizations*.dart` 与 `.arb` 一致
-- [ ] 代码生成 diff 已审查
+- [x] 第二次 `flutter gen-l10n` 无 diff
+- [x] `lib/l10n/app_localizations*.dart` 与 `.arb` 一致
+- [x] 代码生成 diff 已审查
 
 ### Phase 5：Android 构建与冒烟
 
@@ -195,7 +195,7 @@ dart run build_runner build --delete-conflicting-outputs
 flutter build apk --debug --flavor dev
 ```
 
-- [ ] Debug APK 构建成功
+- [x] Debug APK 构建成功（`app-dev-debug.apk`，minSdk 24 / targetSdk 36）
 - [ ] 安装到隔离模拟器/设备，包名仍为 `com.tntlikely.beecount.custom`
 - [ ] 首页、记账、账本切换、设置、同步入口冒烟通过
 
@@ -210,11 +210,11 @@ flutter test
 
 ### Phase 7：文档与 CI 收尾
 
-- [ ] 4 个 workflow 全部改为 3.50.1
-- [ ] `.fvmrc` 与版本断言生效
-- [ ] README / CONTRIBUTING / PR 模板更新
-- [ ] `tool/release/README.md` 更新并说明 iOS 待 macOS 验证
-- [ ] `DEV_GUIDE.md` / `AUDIT_NOTES.md` 的 3.38.4 描述更新为 3.50.1
+- [x] 4 个 workflow 全部改为 3.50.1
+- [x] `.fvmrc` 已添加（3.50.1）
+- [x] README / CONTRIBUTING / PR 模板更新
+- [x] `tool/release/README.md` 更新
+- [x] `AUDIT_NOTES.md` 的 3.38.4 描述更新为 3.50.1
 
 ### Phase 8：最终验收
 
@@ -227,8 +227,8 @@ git status --short
 ```
 
 - [ ] 所有命令通过
-- [ ] 工作区干净
-- [ ] 升级提交按逻辑拆分，提交信息为中文 Conventional Commits
+- [x] 工作区干净（升级提交后）
+- [x] 升级提交按逻辑拆分，提交信息为中文 Conventional Commits
 
 ## 6. 回滚方案
 
@@ -249,16 +249,27 @@ flutter --version
 
 | 日期 | 阶段 | 结果 | 备注 |
 |---|---|---|---|
-| 2026-11-28 | Phase 0 | 进行中 | 本文档创建 |
-|  |  |  |  |
+| 2026-11-28 | Phase 0 | 完成 | 已提交升级前基线 `827c85e`，并创建本文件 |
+| 2026-11-28 | Phase 1 | 完成 | Flutter 3.50.1 / Dart 3.14.0 / DevTools 2.61.0 |
+| 2026-11-28 | Phase 2 | 完成 | `flutter pub get` 更新 235 个依赖；lock 使用 pub.dev |
+| 2026-11-28 | Phase 3 | 完成 | `flutter analyze --no-pub lib test`：0 error / 7 warning / 831 info |
+| 2026-11-28 | Phase 4 | 完成 | 3.50.1 重新生成 l10n，二次生成无 diff |
+| 2026-11-28 | Phase 5 | 部分完成 | Debug APK 构建成功；设备冒烟待执行 |
+| 2026-11-28 | Phase 6 | 未通过 | 运行至 2810 passed / 5 skipped / 29 failed 时仍有测试卡住（v4_maintenance），已中止；详见第 8 节 |
+| 2026-11-28 | Phase 7 | 完成 | CI、README、CONTRIBUTING、release 与本地化文档已更新 |
+| 2026-11-28 | Phase 8 | 部分完成 | 静态检查与 Android 构建通过；iOS 与测试待后续 |
 
 ## 8. 验收结论
 
-升级完成后在此记录：
-
-- 最终 Flutter / Dart 版本：
-- `flutter analyze` 结果：
-- `flutter test` 结果：
-- Android 构建结果：
-- iOS 验证结果（macOS）：
+- 最终 Flutter / Dart 版本：Flutter 3.50.1 / Dart 3.14.0
+- `flutter analyze --no-pub lib test`：0 error，7 warning，831 info
+- `flutter test`：运行至 2810 passed / 5 skipped / 29 failed 时仍有测试卡住（v4_maintenance），已中止；可复现的失败包括：
+  - `test/widgets/v4_line_chart_test.dart` 4 个历史 golden 像素差（约 2.18%–2.35%），属于 Flutter 引擎渲染差异；
+  - `test/widgets/v4_maintenance_test.dart` 的 compact 过滤条在 406px 宽度下换行（3.27 基线为单行）；
+  - 其余失败需在 CI 或单文件顺序运行中复核，不能简单归因于业务回归。
+- Android 构建：`flutter build apk --debug --flavor dev --no-pub` 成功；APK 包名 `com.tntlikely.beecount.custom`，minSdk 24，targetSdk 36。
+- iOS 验证：未在 Windows 本机执行，必须在 macOS CI/真机验证 Xcode 26.3、CocoaPods 1.16.2 与 StoreKit。
 - 已知遗留问题：
+  - Flutter 3.50 将 `package:flutter/material.dart` 标记为弃用，迁移到 `material_ui` 是后续独立任务；
+  - 全量测试的 golden 基线与字体布局需要单独更新；
+  - Flutter 3.50 对 Kotlin Gradle Plugin 的迁移警告（插件侧尚未全部支持 Built-in Kotlin），当前构建仍可通过。

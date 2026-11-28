@@ -7,7 +7,7 @@
 ![Release](https://img.shields.io/github/v/release/TNT-Likely/BeeCount?label=latest&color=green)
 ![Downloads](https://img.shields.io/github/downloads/TNT-Likely/BeeCount/total?color=blue)
 ![Last commit](https://img.shields.io/github/last-commit/TNT-Likely/BeeCount)
-![Flutter](https://img.shields.io/badge/Flutter-3.27%2B-02569B?logo=flutter)
+![Flutter](https://img.shields.io/badge/Flutter-3.50%2B-02569B?logo=flutter)
 
 **Your Data, Your Control — Open Source Accounting App**
 
@@ -71,7 +71,7 @@ A lightweight, open-source, privacy-first **personal finance** and **expense tra
 | ❌ Premium features behind paywalls | ✅ **Completely free** (including AI / OCR / voice input) |
 | ❌ Ads / financial product recommendations | ✅ **Zero ads / zero tracking / zero data collection** |
 
-> **Platform support**: 🤖 Android 6.0+ (GitHub APK) / Android 7.0+ (Google Play) · 🍎 iOS 15.5+ · 🌐 Web (built into BeeCount Cloud, see below)
+> **Platform support**: 🤖 Android 7.0+ (GitHub APK / Google Play) · 🍎 iOS 15.5+ · 🌐 Web (built into BeeCount Cloud, see below)
 >
 > ~~📱 HarmonyOS — [Discontinued](https://github.com/TNT-Likely/beecount-openharmony)~~
 
@@ -303,7 +303,7 @@ Full Docker Compose deployment, backup system, PWA, and ops details live in the 
 
 ### Tech Stack
 
-- **Flutter 3.27+** · Cross-platform UI framework
+- **Flutter 3.50+** · Cross-platform UI framework
 - **Riverpod** · State management
 - **Drift (SQLite)** · Local database ORM
 - **Supabase / Self-hosted BeeCount Cloud / WebDAV / S3** · Multi-option cloud sync

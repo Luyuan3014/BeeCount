@@ -7,7 +7,7 @@
 ![Release](https://img.shields.io/github/v/release/TNT-Likely/BeeCount?label=latest&color=green)
 ![Downloads](https://img.shields.io/github/downloads/TNT-Likely/BeeCount/total?color=blue)
 ![Last commit](https://img.shields.io/github/last-commit/TNT-Likely/BeeCount)
-![Flutter](https://img.shields.io/badge/Flutter-3.27%2B-02569B?logo=flutter)
+![Flutter](https://img.shields.io/badge/Flutter-3.50%2B-02569B?logo=flutter)
 
 **你的数据,你做主的开源记账应用**
 
@@ -71,7 +71,7 @@
 | ❌ 高级功能付费墙 | ✅ **完全免费**(包括 AI / OCR / 语音记账) |
 | ❌ 广告 / 理财推荐 | ✅ **零广告 / 零追踪 / 零数据收集** |
 
-> **平台支持**:🤖 Android 6.0+(GitHub APK)/Android 7.0+(Google Play) · 🍎 iOS 15.5+ · 🌐 Web(BeeCount Cloud 自带,见下文)
+> **平台支持**:🤖 Android 7.0+(GitHub APK / Google Play) · 🍎 iOS 15.5+ · 🌐 Web(BeeCount Cloud 自带,见下文)
 >
 > ~~📱 HarmonyOS — [已停止更新](https://github.com/TNT-Likely/beecount-openharmony)~~
 
@@ -303,7 +303,7 @@ v4 真实 App 界面与操作演示，使用独立模拟器和合成示例数据
 
 ### 技术栈
 
-- **Flutter 3.27+** · 跨平台 UI 框架
+- **Flutter 3.50+** · 跨平台 UI 框架
 - **Riverpod** · 状态管理
 - **Drift (SQLite)** · 本地数据库 ORM
 - **Supabase / 自建 BeeCount Cloud / WebDAV / S3** · 云端同步多方案

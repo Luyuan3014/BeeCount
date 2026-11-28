@@ -1,6 +1,6 @@
 # BeeCount Phase 0 仓库深度审计与工程隔离笔记 (AUDIT_NOTES.md)
 
-> 审计基准：当前工作区源码（Drift `schemaVersion = 37`，Flutter `3.38.4` / Dart `3.10.3`）。  
+> 审计基准：当前工作区源码（Drift `schemaVersion = 37`，Flutter `3.50.1` / Dart `3.14.0`）。
 > 约束遵守：零数据库表结构变更，零 Dart 业务逻辑改动。
 
 ---
@@ -167,16 +167,22 @@
 - 因上游 `build.gradle` 定义了 `flavorDimensions += ["env"]`（`dev` / `prod`），`flutter build apk` 需显式传 `--flavor dev`（Debug）或 `--flavor prod`（Release）。
 - 已核对 `build/app/outputs/logs/manifest-merger-dev-debug-report.txt`，所有 `FileProvider`、`share_plus`、`image_picker_android`、`open_filex`、`workmanager` `android:authorities` 及通知广播 Action 均已自动隔离为 `com.tntlikely.beecount.custom.*`，与官方包 `com.tntlikely.beecount` 并存无 Provider 冲突。
 
-### 3.2 本机 Flutter 3.38.4 构建适配项（零业务逻辑改动）
-本机默认 SDK 为 Flutter `3.38.4` / Dart `3.10.3`（原仓 `pubspec.lock` 锁定自 Flutter `3.27.x`），为使 `flutter analyze` 与 `flutter build apk --debug` 在本机零报错通过，仅做了以下最小构建兼容调整：
-1. `pubspec.yaml` / `pubspec.lock`：`intl` 放宽为 `">=0.19.0 <0.21.0"` 匹配 SDK 内置 `intl 0.20.2`；连带解析升级的 Android 插件要求 `minSdk = 24`（已同步更新 `android/app/build.gradle`）。
-2. `lib/theme.dart:94`：`CardTheme(` 改为 `CardThemeData(`（适配 Flutter 3.38 Material Theme 类型签名变更）。
-3. `lib/l10n/app_zh.arb`、`lib/l10n/app_zh_TW.arb` 及生成的 `lib/l10n/app_localizations*.dart`：补齐与 `app_en.arb` 模板一致的占位符 `@metadata` 类型（`Object` / `int`），通过 `flutter gen-l10n` 严格校验，未改动任何翻译文案。
-4. `android/gradle.properties`：追加 `kotlin.incremental=false`，避免 Windows 跨盘符（`C:` Pub 缓存与 `D:` 工程目录）触发 Kotlin 增量编译卡死。
+### 3.2 本机 Flutter 3.50.1 构建适配项（零业务逻辑改动）
+本机默认 SDK 已升级为 Flutter `3.50.1` / Dart `3.14.0`（升级前为 Flutter 3.38.4 / Dart 3.10.3，原仓锁定 3.27.3 / Dart 3.6.1）。为使 `flutter analyze` 与 `flutter build apk --debug --flavor dev` 在本机零报错通过，做了以下构建兼容调整：
+1. `pubspec.yaml` / `pubspec.lock`：`environment.sdk` 提升到 `^3.14.0`，`intl` 改为 `^0.20.2`；依赖锁按 Flutter 3.50.1 重新解析。
+2. `android/settings.gradle` / `android/gradle/wrapper/gradle-wrapper.properties`：按 Flutter 3.50 模板升级到 AGP `9.3.1`、Kotlin `2.4.20`、Gradle `9.5.0`。
+3. `android/app/build.gradle`：`minSdk = 24`、`compileSdk/targetSdk = 36`、NDK `28.2.13676358`；保留 `.custom` 包名与“蜜蜂记账 Pro”名称。
+4. `lib/theme.dart:94`：保留 `CardThemeData(` 写法，适配新版 Material Theme 类型签名。
+5. `l10n.yaml`：移除已废弃的 `synthetic-package`，用 Flutter 3.50.1 重新生成 l10n（生成物与 3.38 基本一致）。
+6. `analysis_options.yaml`：排除 `build/`、`android/`、`ios/` 的生成目录。
+7. `android/gradle.properties`：保留 `kotlin.incremental=false`；Flutter migrator 追加 `android.builtInKotlin=false` / `android.newDsl=false`。
 
 ### 3.3 Gate 0 验证命令与实测结果
-- `flutter analyze --no-pub lib`：**0 errors**（仅存原仓既有 info/warning）。
-- `flutter build apk --debug --flavor dev --no-pub`：**构建成功**，产出 `build/app/outputs/flutter-apk/app-dev-debug.apk`（需注意若壳环境 `FLUTTER_STORAGE_BASE_URL` 指向 `storage.flutter-io.cn` 下载引擎包极慢，构建时临时清除该变量可正常高速拉取）。
-- `aapt2 dump badging build/app/outputs/flutter-apk/app-dev-debug.apk` 实测输出：
-  - `package: name='com.tntlikely.beecount.custom' versionCode='1' versionName='0.0.1-debug'`
+- `flutter --version`：**Flutter 3.50.1 / Dart 3.14.0**。
+- `flutter analyze --no-pub lib test`：**0 error**（仅 6 条既有 warning；全仓 info 不计入门禁）。
+- `flutter build apk --debug --flavor dev --no-pub`：**构建成功**，产出 `build/app/outputs/flutter-apk/app-dev-debug.apk`。
+- `aapt2 dump badging` 实测输出：
+  - `package: name='com.tntlikely.beecount.custom' versionCode='1' versionName='0.0.1-debug' compileSdkVersion='36'`
+  - `minSdkVersion:'24'`
+  - `targetSdkVersion:'36'`
   - `application-label:'蜜蜂记账 Pro'`
