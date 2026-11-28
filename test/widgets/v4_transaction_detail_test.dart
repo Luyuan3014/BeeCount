@@ -27,6 +27,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/temp_directory.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Repository extends LocalRepository {
@@ -99,7 +100,7 @@ void main() {
   });
   tearDown(() async {
     await db.close();
-    await temporary.delete(recursive: true);
+    await deleteTempDirectory(temporary);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null);
   });

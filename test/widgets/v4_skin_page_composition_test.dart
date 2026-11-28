@@ -24,12 +24,11 @@ void main() {
           'b9953ee141b3f1d387ff82325ba5305c457b0d12156bdfdc7a2bc5aa0336f059',
     };
     for (final e in hashes.entries) {
-      expect(
-          sha256
-              .convert(
-                  File('lib/styles/header_skins/${e.key}').readAsBytesSync())
-              .toString(),
-          e.value);
+      final bytes = File('lib/styles/header_skins/${e.key}')
+          .readAsBytesSync()
+          .where((byte) => byte != 13)
+          .toList();
+      expect(sha256.convert(bytes).toString(), e.value);
     }
   });
   for (final id in ['anniversary', 'anniv_cake']) {

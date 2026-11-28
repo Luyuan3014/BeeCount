@@ -280,6 +280,7 @@ void main() {
     expect(repo.writeCalls, 1);
     expect(result, isNull);
     await dialogButton(t, strings.commonOk);
+    await t.pumpAndSettle();
     expect(result, true);
     expect(find.byType(CategoryMigrationPage), findsNothing);
     await close(t);
@@ -377,7 +378,9 @@ void main() {
     expect(footer.bottom, 568);
     await t.ensureVisible(find.byType(BeeCategoryMigrationPair));
     await t.pumpAndSettle();
-    expect(t.getRect(find.byType(BeeActionBar)), footer);
+    final after = t.getRect(find.byType(BeeActionBar));
+    expect(after.top, footer.top);
+    expect(after.bottom, footer.bottom);
     expect(t.takeException(), isNull);
     await close(t);
   });

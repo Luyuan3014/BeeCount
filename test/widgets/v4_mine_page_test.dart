@@ -35,8 +35,8 @@ void main() {
   });
   test('我的页面及其菜单引用的线性图标均已实际打包', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    final manifest =
-        jsonDecode(await rootBundle.loadString('AssetManifest.json')) as Map;
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    final assets = manifest.listAssets().toSet();
     for (final name in [
       'Settings2',
       'Sparkles',
@@ -61,7 +61,7 @@ void main() {
       'BookOpen'
     ]) {
       final path = 'packages/beecount_ui/assets/icons/$name.svg';
-      expect(manifest.containsKey(path), isTrue, reason: name);
+      expect(assets.contains(path), isTrue, reason: name);
       expect(await rootBundle.loadString(path), contains('<svg'));
     }
   });

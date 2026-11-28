@@ -63,6 +63,21 @@ class _Cleaner extends OrphanCleaner {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    var directory = File(Platform.resolvedExecutable).parent;
+    while (!Directory('${directory.path}/material_fonts').existsSync() &&
+        directory.parent.path != directory.path) {
+      directory = directory.parent;
+    }
+    final loader = FontLoader('MaintenanceCompactRoboto');
+    for (final weight in ['Regular', 'Bold']) {
+      final bytes = await File(
+              '${directory.path}/material_fonts/Roboto-$weight.ttf')
+          .readAsBytes();
+      loader.addFont(Future.value(ByteData.sublistView(bytes)));
+    }
+    await loader.load();
+  });
   final l = AppLocalizationsEn();
   late BeeDatabase db;
   late LocalRepository repo;
@@ -508,19 +523,6 @@ void main() {
     }
   });
   scenario('日志compact四级别普通字号同排，34视觉44触控与11字体', (t) async {
-    var directory = File(Platform.resolvedExecutable).parent;
-    while (!Directory('${directory.path}/material_fonts').existsSync() &&
-        directory.parent.path != directory.path) {
-      directory = directory.parent;
-    }
-    final loader = FontLoader('MaintenanceCompactRoboto');
-    for (final weight in ['Regular', 'Bold']) {
-      final bytes = await t.runAsync(() =>
-          File('${directory.path}/material_fonts/Roboto-$weight.ttf')
-              .readAsBytes());
-      loader.addFont(Future.value(ByteData.sublistView(bytes!)));
-    }
-    await t.runAsync(loader.load);
     t.view.devicePixelRatio = 3;
     t.view.physicalSize = const Size(406 * 3, 900 * 3);
     addTearDown(t.view.resetDevicePixelRatio);

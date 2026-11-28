@@ -8,6 +8,7 @@ import 'package:beecount_ui/beecount_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/temp_directory.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -32,7 +33,7 @@ void main() {
         attachments: files.take(5).toList(),
         customIcons: files.skip(5).toList());
   });
-  tearDown(() async => dir.delete(recursive: true));
+  tearDown(() async => deleteTempDirectory(dir));
   testWidgets('从真实文件缩略图开始上滑由外层目录接管，生产入口可达', (t) async {
     t.view.physicalSize = const Size(398, 568);
     t.view.devicePixelRatio = 1;

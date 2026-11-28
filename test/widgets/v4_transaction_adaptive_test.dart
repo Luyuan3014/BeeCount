@@ -34,14 +34,18 @@ void main() {
     await roboto.load();
     // The host CJK font supplies real ideograph metrics for local native review.
     // CI still uses actual Flutter Roboto rather than Ahem, without system assets.
-    final cjk = File('/System/Library/Fonts/STHeiti Light.ttc');
-    if (cjk.existsSync()) {
+    for (final path in [
+      '/System/Library/Fonts/STHeiti Light.ttc',
+      r'C:\Windows\Fonts\msyh.ttc',
+      r'C:\Windows\Fonts\simhei.ttf',
+    ]) {
+      final cjk = File(path);
+      if (!cjk.existsSync()) continue;
       final loader = FontLoader('TransactionCJK');
-      loader
-          .addFont(Future.value(ByteData.sublistView(await cjk.readAsBytes())));
+      loader.addFont(Future.value(ByteData.sublistView(await cjk.readAsBytes())));
       await loader.load();
-    }
-  });
+      break;
+    }  });
   final captureKey = GlobalKey();
   Future<void> open(WidgetTester tester, Widget child,
       {double width = 398,

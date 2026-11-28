@@ -516,9 +516,15 @@ void main() {
       final background = first.value;
       await t.pump(const Duration(milliseconds: 700));
       expect(first.value, background);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await t.pump();
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await t.pump(const Duration(milliseconds: 300));
       expect(first.value, background);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await t.pump();
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await t.pump();
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await t.pump();
       await t.pump(const Duration(milliseconds: 120));

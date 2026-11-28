@@ -8,8 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('生产页面固定图标与全部分类映射均已实际打包', () async {
-    final manifest =
-        jsonDecode(await rootBundle.loadString('AssetManifest.json')) as Map;
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    final assets = manifest.listAssets().toSet();
     final names = {
       ...categoryLineIconNames.values,
       'Grid2x2',
@@ -36,8 +36,11 @@ void main() {
         jsonDecode(File('tool/v4/lucide-icon-names.json').readAsStringSync())
             as Map;
     final vendor = File('tool/vendor/lucide/lucide.min.js');
-    expect(sha256.convert(vendor.readAsBytesSync()).toString(),
-        registry['vendorSha256']);
+    final vendorBytes = vendor
+        .readAsBytesSync()
+        .where((byte) => byte != 13)
+        .toList();
+    expect(sha256.convert(vendorBytes).toString(), registry['vendorSha256']);
     final knownNames = (registry['names'] as List).cast<String>().toSet();
     final namedValue = RegExp(r'''['"]([A-Z][A-Za-z0-9]+)['"]''');
     for (final root in [
@@ -64,7 +67,7 @@ void main() {
     }
     for (final name in names) {
       final path = 'packages/beecount_ui/assets/icons/$name.svg';
-      expect(manifest.containsKey(path), isTrue, reason: name);
+      expect(assets.contains(path), isTrue, reason: name);
       expect(await rootBundle.loadString(path), contains('<svg'));
     }
   });

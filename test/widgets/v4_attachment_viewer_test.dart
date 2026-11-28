@@ -13,6 +13,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/temp_directory.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Repository extends LocalRepository {
@@ -92,7 +93,7 @@ void main() {
   tearDown(() async {
     container.dispose();
     await db.close();
-    await directory.delete(recursive: true);
+    await deleteTempDirectory(directory);
   });
 
   Future<void> open(WidgetTester tester, Widget page) async {

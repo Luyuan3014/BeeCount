@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../support/temp_directory.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:beecount/l10n/app_localizations.dart';
@@ -51,7 +52,7 @@ void main() {
     icon = await File('${directory.path}/icon.png').writeAsBytes(iconBytes);
   });
 
-  tearDown(() async => directory.delete(recursive: true));
+  tearDown(() async => deleteTempDirectory(directory));
 
   for (final fromArchive in [false, true]) {
     testWidgets(

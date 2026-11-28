@@ -16,7 +16,7 @@ void main() {
     final directory =
         Directory.systemTemp.createTempSync('beecount-15k-parser-');
     try {
-      final generated = await Process.run('python3', [
+      final generated = await Process.run(Platform.isWindows ? 'python' : 'python3', [
         'tool/v4/generate_large_import_fixture.py',
         '--output-dir',
         directory.path,
@@ -175,7 +175,7 @@ void main() {
     final directory =
         Directory.systemTemp.createTempSync('beecount-import-boundaries-');
     try {
-      final generated = await Process.run('python3', [
+      final generated = await Process.run(Platform.isWindows ? 'python' : 'python3', [
         'tool/v4/generate_large_import_fixture.py',
         '--output-dir',
         directory.path,

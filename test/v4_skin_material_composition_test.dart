@@ -168,12 +168,11 @@ void main() {
           'aad54c5a46310b6c863e19fa8cc2e9aba7c21258c1b0fb32c95a9fe9b61ebc14'
     };
     for (final e in hashes.entries) {
-      expect(
-          sha256
-              .convert(
-                  File('lib/styles/header_skins/${e.key}').readAsBytesSync())
-              .toString(),
-          e.value);
+      final bytes = File('lib/styles/header_skins/${e.key}')
+          .readAsBytesSync()
+          .where((byte) => byte != 13)
+          .toList();
+      expect(sha256.convert(bytes).toString(), e.value);
     }
     expect(kHeaderSkins.where((s) => !s.isAnimated).map((s) => s.id),
         ['aurora', 'mountains']);

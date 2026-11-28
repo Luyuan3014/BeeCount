@@ -290,7 +290,7 @@ void main() {
     platform.gate!.complete();
     await pumpTask(t);
     expect(platform.writes, 1);
-    expect(platform.path,
+    expect(platform.path!.replaceAll('\\', '/'),
         matches(RegExp(r'/QA/Download/BeeCount/beecount_\d{8}_\d{6}\.csv')));
     expect(platform.csv, contains('QA parent'));
     expect(platform.sharedPath, isNull);
@@ -311,7 +311,7 @@ void main() {
     await pumpTask(t);
     expect(platform.sharedPath, platform.path);
     expect(platform.sharedText, l.exportShareText);
-    expect(platform.path, startsWith('/QA/Documents/'));
+    expect(platform.path!.replaceAll('\\', '/'), startsWith('/QA/Documents/'));
     await dismiss(t);
     expect(t.takeException(), isNull);
   });

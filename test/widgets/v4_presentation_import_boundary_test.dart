@@ -24,7 +24,8 @@ void main() {
           } else if (path.startsWith('../')) {
             final target =
                 File('${file.parent.path}/$path').resolveSymbolicLinksSync();
-            expect(target.startsWith(Directory('packages/$name').absolute.path),
+            final packageRoot = Directory('packages/$name').resolveSymbolicLinksSync();
+            expect(target.startsWith(packageRoot),
                 isTrue,
                 reason: '${file.path}: $path');
           }

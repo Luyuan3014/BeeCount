@@ -124,7 +124,7 @@ def records(count, attachment_names=(), long_note_percent=2, profile="normal"):
             when = dt.datetime(2024, 2, 29, 0, 0, 7)
         date_text = when.strftime("%Y-%m-%d %H:%M:%S")
         if index % 11 == 1:
-            date_text = when.strftime("%Y年%m月%d日 %H:%M:%S")
+            date_text = f"{when.year}年{when.month:02d}月{when.day:02d}日 {when.hour:02d}:{when.minute:02d}:{when.second:02d}"
         elif index % 11 == 2:
             date_text = when.strftime("%Y/%m/%d %H:%M:%S")
         parent, child = category_names(index, kind, profile)
