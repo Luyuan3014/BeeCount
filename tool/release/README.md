@@ -32,7 +32,7 @@ Android Release workflow 也调用同一工具，替代原 `github.run_number`�
 
 `local_apk.py` 只处理本地候选。默认 `prepare` 做签名预检与冻结源码准备；只有额外给 `--execute` 才调用 Flutter。工具不会联网查版本、推送、打 tag、触发 CI、安装 App 或自动把候选记为已交付，也不代替功能、性能和真实数据升级验收。
 
-准备时必须明确：目标提交的完整40位 SHA、所有已发渠道最高实际 versionCode、独立核实的线上证书 SHA256、Java17、Flutter与Android SDK路径。源仓须为 `TNT-Likely/BeeCount`。工作区未提交改动不会进入 `git archive` 冻结副本；不能用 `HEAD`、分支名或工作区文件混入候选。
+准备时必须明确：目标提交的完整40位 SHA、所有已发渠道最高实际 versionCode、独立核实的线上证书 SHA256、Java21、Flutter与Android SDK路径。源仓须为 `TNT-Likely/BeeCount`。工作区未提交改动不会进入 `git archive` 冻结副本；不能用 `HEAD`、分支名或工作区文件混入候选。
 
 ### 签名输入
 
