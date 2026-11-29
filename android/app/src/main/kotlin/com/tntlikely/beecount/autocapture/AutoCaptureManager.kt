@@ -7,6 +7,7 @@ import android.util.Log
 import com.tntlikely.beecount.autocapture.capture.CaptureEventBus
 import com.tntlikely.beecount.autocapture.capture.RawPaymentEvent
 import com.tntlikely.beecount.autocapture.capture.SlidingWindowCaptureBus
+import com.tntlikely.beecount.autocapture.overlay.AutoRecordOverlayManager
 import com.tntlikely.beecount.autocapture.parser.ParsedTransaction
 import com.tntlikely.beecount.autocapture.parser.RegexTransactionParser
 import io.flutter.plugin.common.BinaryMessenger
@@ -29,6 +30,9 @@ object AutoCaptureManager {
 
     const val CHANNEL_NAME = "com.tntlikely.beecount/auto_capture"
     const val METHOD_PARSE_RAW_PAYMENT_TEXT = "parseRawPaymentText"
+    const val METHOD_TRIGGER_TEST_OVERLAY = "triggerTestOverlay"
+    const val METHOD_DISMISS_OVERLAY = "dismissOverlay"
+    const val METHOD_HAS_OVERLAY_PERMISSION = "hasOverlayPermission"
     const val AI_FALLBACK_THRESHOLD = 0.7f
     const val AI_TIMEOUT_MS = 3_000L
 
@@ -47,6 +51,15 @@ object AutoCaptureManager {
     var lastParsedTransaction: ParsedTransaction? = null
         private set
 
+    @Volatile
+    var overlayEnabled: Boolean = true
+
+    @Volatile
+    var onTransactionConfirmed: ((ParsedTransaction) -> Unit)? = null
+
+    @Volatile
+    private var overlayManager: AutoRecordOverlayManager? = null
+
     private val busRegistered = AtomicBoolean(false)
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val workerExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
@@ -62,6 +75,9 @@ object AutoCaptureManager {
             )
             lastParsedTransaction = parsed
             logParseResult(event.packageName, parsed)
+            if (overlayEnabled && parsed.amount > 0.0) {
+                overlayManager?.show(parsed)
+            }
         }
     }
 
@@ -69,6 +85,15 @@ object AutoCaptureManager {
         val safeAppContext = context.applicationContext
         appContext = safeAppContext
         CaptureEventBus.configureTestMode(safeAppContext)
+        if (overlayManager == null) {
+            synchronized(this) {
+                if (overlayManager == null) {
+                    overlayManager = AutoRecordOverlayManager(safeAppContext).apply {
+                        onConfirm = { tx -> onTransactionConfirmed?.invoke(tx) }
+                    }
+                }
+            }
+        }
         if (busRegistered.compareAndSet(false, true)) {
             CaptureEventBus.addListener(busListener)
             CaptureEventBus.logLifecycle(MODULE_TAG, "AutoCaptureManager initialized")
@@ -78,6 +103,19 @@ object AutoCaptureManager {
     fun attachFlutterEngine(context: Context, messenger: BinaryMessenger) {
         init(context)
         val channel = MethodChannel(messenger, CHANNEL_NAME)
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                METHOD_TRIGGER_TEST_OVERLAY -> result.success(showTestOverlay(parseTestOverlayArgs(call.arguments)))
+                METHOD_DISMISS_OVERLAY -> {
+                    dismissOverlay()
+                    result.success(true)
+                }
+                METHOD_HAS_OVERLAY_PERMISSION -> {
+                    result.success(overlayManager?.canDrawOverlays() == true)
+                }
+                else -> result.notImplemented()
+            }
+        }
         boundMessenger = messenger
         methodChannel = channel
         CaptureEventBus.logLifecycle(MODULE_TAG, "FlutterEngine bridge attached")
@@ -87,10 +125,64 @@ object AutoCaptureManager {
         if (messenger != null && boundMessenger !== messenger) {
             return
         }
+        methodChannel?.setMethodCallHandler(null)
         methodChannel = null
         boundMessenger = null
         CaptureEventBus.logLifecycle(MODULE_TAG, "FlutterEngine bridge detached")
     }
+
+    internal fun parseTestOverlayArgs(arguments: Any?): ParsedTransaction {
+        val args = arguments as? Map<*, *> ?: return defaultTestTransaction()
+        val rawAmount = (args["amount"] as? Number)?.toDouble()
+        val amount = if (rawAmount != null && rawAmount.isFinite() && abs(rawAmount) > 0.0) {
+            abs(rawAmount)
+        } else {
+            18.50
+        }
+        val rawType = (args["type"] as? String)?.trim()?.lowercase()
+        val type = if (rawType == ParsedTransaction.TYPE_INCOME) {
+            ParsedTransaction.TYPE_INCOME
+        } else {
+            ParsedTransaction.TYPE_EXPENSE
+        }
+        val merchant = (args["merchant"] as? String)?.trim()?.ifEmpty { null } ?: "瑞幸咖啡"
+        val category = (args["categoryName"] as? String)?.trim()?.ifEmpty { null } ?: "餐饮"
+        val account = (args["accountName"] as? String)?.trim()?.ifEmpty { null } ?: "微信"
+        val note = (args["note"] as? String)?.trim()?.ifEmpty { null } ?: merchant
+        return ParsedTransaction(
+            type = type,
+            amount = amount,
+            merchant = merchant,
+            accountHint = account,
+            categoryHint = category,
+            note = note,
+            confidence = 0.9f,
+        )
+    }
+
+    private fun defaultTestTransaction() = ParsedTransaction(
+        type = ParsedTransaction.TYPE_EXPENSE,
+        amount = 18.50,
+        merchant = "瑞幸咖啡",
+        accountHint = "微信",
+        categoryHint = "餐饮",
+        note = "瑞幸咖啡",
+        confidence = 0.9f,
+    )
+
+    fun showTestOverlay(
+        transaction: ParsedTransaction = defaultTestTransaction(),
+    ): Boolean {
+        val ctx = appContext ?: return false
+        init(ctx)
+        return overlayManager?.show(transaction) == true
+    }
+
+    fun dismissOverlay() {
+        overlayManager?.dismiss("manager_dismiss")
+    }
+
+    fun isOverlayShowing(): Boolean = overlayManager?.isShowing == true
 
     fun isFlutterEngineAlive(): Boolean = methodChannel != null
 
