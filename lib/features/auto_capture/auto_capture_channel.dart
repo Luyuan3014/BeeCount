@@ -10,12 +10,14 @@ import '../../ai/providers/ai_provider_manager.dart';
 import '../../providers/ai_chat_providers.dart';
 import '../../providers/database_providers.dart';
 import '../../services/system/logger_service.dart';
+import 'auto_capture_repository.dart';
 
 typedef AutoCaptureAiConfiguredCheck = Future<bool> Function();
 typedef AutoCaptureTextExtractor = Future<List<BillInfo>> Function({
   required String text,
   required int ledgerId,
 });
+typedef AutoCaptureWidgetRefresher = Future<void> Function();
 
 class AutoCaptureChannel {
   static const String channelName = 'com.tntlikely.beecount/auto_capture';
@@ -23,12 +25,14 @@ class AutoCaptureChannel {
   static const String _tag = 'AutoCaptureChannel';
 
   static AutoCaptureChannel? _instance;
+  static AutoCaptureWidgetRefresher? _widgetRefresher;
 
   final ProviderContainer _container;
   final MethodChannel _channel;
   final AutoCaptureAiConfiguredCheck _isAiConfigured;
   final AutoCaptureTextExtractor? _customExtractor;
   final Duration _aiTimeout;
+  final AutoCaptureRepository _repository;
 
   AutoCaptureChannel._internal(
     this._container, {
@@ -36,18 +40,44 @@ class AutoCaptureChannel {
     AutoCaptureAiConfiguredCheck? isAiConfigured,
     this._customExtractor,
     this._aiTimeout = defaultAiTimeout,
+    AutoCaptureRepository? repository,
   })  : _channel = channel ?? const MethodChannel(channelName),
         _isAiConfigured = isAiConfigured ??
             (() => AIProviderManager.isCapabilityConfigured(
                   AICapabilityType.text,
-                )) {
+                )),
+        _repository = repository ?? AutoCaptureRepository(_container) {
     _channel.setMethodCallHandler(handleMethodCall);
   }
+
+  static AutoCaptureChannel? get instance => _instance;
+
+  AutoCaptureRepository get repository => _repository;
 
   static AutoCaptureChannel setup(ProviderContainer container) {
     _instance = AutoCaptureChannel._internal(container);
     logger.info(_tag, 'AutoCapture MethodChannel initialized');
     return _instance!;
+  }
+
+  static void setWidgetRefresher(AutoCaptureWidgetRefresher refresher) {
+    _widgetRefresher = refresher;
+  }
+
+  static void clearWidgetRefresher() {
+    _widgetRefresher = null;
+  }
+
+  static Future<bool> onAppForeground() async {
+    final current = _instance;
+    if (current == null) return false;
+    return current.syncOnForeground();
+  }
+
+  static Future<void> syncMetadataOnPause() async {
+    final current = _instance;
+    if (current == null) return;
+    await current.syncMetadataSnapshot();
   }
 
   @visibleForTesting
@@ -57,6 +87,7 @@ class AutoCaptureChannel {
     AutoCaptureAiConfiguredCheck? isAiConfigured,
     AutoCaptureTextExtractor? customExtractor,
     Duration aiTimeout = defaultAiTimeout,
+    AutoCaptureRepository? repository,
   }) {
     return AutoCaptureChannel._internal(
       container,
@@ -64,7 +95,26 @@ class AutoCaptureChannel {
       isAiConfigured: isAiConfigured,
       customExtractor: customExtractor,
       aiTimeout: aiTimeout,
+      repository: repository,
     );
+  }
+
+  Future<bool> syncOnForeground() async {
+    final consumedNativeWrites =
+        await _repository.consumePendingNativeWritesIfNeeded();
+    await syncMetadataSnapshot();
+    return consumedNativeWrites;
+  }
+
+  Future<void> syncMetadataSnapshot() async {
+    try {
+      final snapshot = await _repository.buildMetadataSnapshot();
+      await _channel.invokeMethod<dynamic>('getMetadataSnapshot', snapshot);
+    } on MissingPluginException {
+      // Safe no-op in pure Dart/widget tests without native MethodChannel host.
+    } catch (e, st) {
+      logger.warning(_tag, '同步元数据快照到原生缓存失败: $e\n$st');
+    }
   }
 
   @visibleForTesting
@@ -72,8 +122,33 @@ class AutoCaptureChannel {
     switch (call.method) {
       case 'parseRawPaymentText':
         return _handleParseRawPaymentText(call.arguments);
+      case 'commitAutoTransaction':
+        return _handleCommitAutoTransaction(call.arguments);
+      case 'getMetadataSnapshot':
+        return _repository.buildMetadataSnapshot();
       default:
         throw MissingPluginException('Not implemented: ${call.method}');
+    }
+  }
+
+  Future<bool> _handleCommitAutoTransaction(dynamic arguments) async {
+    if (arguments is! Map) return false;
+    final normalized = <String, dynamic>{
+      for (final entry in arguments.entries)
+        if (entry.key != null) entry.key.toString(): entry.value,
+    };
+    final ok = await _repository.commitTransaction(normalized);
+    if (ok && _widgetRefresher != null) {
+      unawaited(_safeRefreshWidget());
+    }
+    return ok;
+  }
+
+  Future<void> _safeRefreshWidget() async {
+    try {
+      await _widgetRefresher?.call();
+    } catch (e) {
+      logger.warning(_tag, '自动记账后刷新桌面小组件失败: $e');
     }
   }
 

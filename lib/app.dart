@@ -33,6 +33,7 @@ import 'services/system/logger_service.dart';
 import 'services/security/app_lock_service.dart';
 import 'providers/security_providers.dart';
 import 'styles/header_skins.dart';
+import 'features/auto_capture/auto_capture_channel.dart';
 
 class BeeApp extends ConsumerStatefulWidget {
   const BeeApp({super.key});
@@ -109,6 +110,9 @@ class _BeeAppState extends ConsumerState<BeeApp>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _setupAppLinkListener();
       _setupQuickActions();
+      AutoCaptureChannel.setWidgetRefresher(
+          () => mounted ? _updateWidget() : Future.value());
+      unawaited(_syncAutoCaptureOnForeground());
     });
   }
 
@@ -580,6 +584,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
 
   @override
   void dispose() {
+    AutoCaptureChannel.clearWidgetRefresher();
     _drainTimer?.cancel();
     _appLinkSubscription?.close();
     _removeOverlay();
@@ -717,6 +722,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
     } else if (state == AppLifecycleState.paused) {
       // 系统拖拽/侧边栏弹出时，强制关闭扇形菜单
       _dismissOverlay();
+      // 离开前台前同步一次最新分类/账户快照给原生缓存
+      unawaited(AutoCaptureChannel.syncMetadataOnPause());
       // 记录进入后台时间
       AppLockService.recordBackgroundTime();
     } else if (state == AppLifecycleState.resumed) {
@@ -730,8 +737,17 @@ class _BeeAppState extends ConsumerState<BeeApp>
       if (sync is SyncEngine) unawaited(sync.retryPendingRecurring());
       // 当app从后台恢复到前台时，更新小组件数据
       _updateWidget();
+      // 消化原生后台直写脏标记并同步最新分类/账户快照
+      unawaited(_syncAutoCaptureOnForeground());
       // 前台稳定后认领待处理深链(冷启动/主题变更重建后,在最终页面树上打开)
       _drainPendingDeepLink(trigger: 'resumed');
+    }
+  }
+
+  Future<void> _syncAutoCaptureOnForeground() async {
+    final consumedNativeWrites = await AutoCaptureChannel.onAppForeground();
+    if (consumedNativeWrites && mounted) {
+      await _updateWidget();
     }
   }
 
