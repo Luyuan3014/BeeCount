@@ -1,6 +1,6 @@
 # BeeCount Android 原生自动记账开发与验收记录
 
-- 文档状态：Phase 3 已完成（Gate 3 含 USB 真机实测通过，待确认后进入 Phase 4）
+- 文档状态：Phase 4 已完成（Gate 4 含 USB 真机实测通过，待确认后进入 Phase 5）
 - 适用范围：当前 fork `Luyuan3014/BeeCount` 的 `main` 分支
 - 指导规范：[DEV_GUIDE.md](../../DEV_GUIDE.md)
 - Phase 0 审计基线：[AUDIT_NOTES.md](../../AUDIT_NOTES.md)
@@ -15,7 +15,7 @@
 | Phase 1 | 原生双通道采集层与去重总线 | 已完成 | Gate 1 通过 | 2026-11-28 |
 | Phase 2 | 混合语义解析引擎（本地正则 + AI 慢车道） | 已完成 | Gate 2 通过（含真机实测） | 2026-11-28 |
 | Phase 3 | 原生极简悬浮窗（`WindowManager` 倒计时卡片） | 已完成 | Gate 3 通过（含真机实测） | 2026-11-29 |
-| Phase 4 | 双模安全落库与 Riverpod 状态刷新 | 待执行 | - | - |
+| Phase 4 | 双模安全落库与 Riverpod 状态刷新 | 已完成 | Gate 4 通过（含真机实测） | 2026-11-29 |
 | Phase 5 | 设置页权限看板与端到端联调 | 待执行 | - | - |
 
 ---
@@ -154,3 +154,38 @@
 - 安装与运行：`.\gradlew.bat --no-daemon :app:installDevDebug :app:installDevDebugAndroidTest` 编译安装独立隔离包 `com.tntlikely.beecount.custom` 与测试包 `com.tntlikely.beecount.custom.test`（与原版 `com.tntlikely.beecount` 共存），执行 `adb -s 324753101270 shell am instrument -w -r -e package com.tntlikely.beecount.autocapture com.tntlikely.beecount.custom.test/androidx.test.runner.AndroidJUnitRunner`：**14/14 用例全部通过**（`CaptureLayerTest` 3/3 + `OverlayManagerTest` 7/7 + `ParserEngineTest` 4/4），0 失败、0 跳过。
 - 真机 Logcat 与冷启动：`BeeCountAutoCapture` 捕获到真实 `WindowManager` 弹窗（`[OVERLAY] shown`）、触摸暂停（`touch_card`/`tap_category`）、分类/账户切换、自动/手动确认、滑动/主动移除（`swipe_dismiss`/`manager_dismiss`）及总线触发弹窗日志；冷启动 `com.tntlikely.beecount.custom/.MainActivity` 无崩溃并输出 `AutoCaptureManager initialized` 与 `FlutterEngine bridge attached`。
 - 此前无线调试配对端口 `40739` 受阻问题已通过本次 USB 真机实测闭环；首次全包执行曾出现一次在 `ParserEngineTest` 处无响应超时，复跑 `ParserEngineTest` 单独用例（3.454s）及全包 14/14（8.6s）均稳定通过。
+
+---
+
+## 6. Phase 4：双模安全落库与 Riverpod 状态刷新
+
+### 6.1 完成内容
+**新增独立文件**
+- `android/app/src/main/kotlin/com/tntlikely/beecount/autocapture/storage/NativeSqliteFallbackWriter.kt`
+  - 当 Flutter 引擎未存活时，直接通过 `SQLiteDatabase.OPEN_READWRITE` 读写 `app_flutter/beecount.sqlite`（严格遵循 `schemaVersion = 37`，绝不自动新建空库，配置 `PRAGMA busy_timeout = 3000`）。
+  - 兼容读取 `FlutterSharedPreferences` 中 `flutter.current_ledger_id`（`Long`/`Int` 安全读取）、`flutter.account_feature_enabled`、`flutter.default_expense_account_id` / `flutter.default_income_account_id`。
+  - 严格按 `CategoryHierarchy.getUsableCategories` 筛选叶子分类并按名称/关键词/兜底匹配；按精确名称、银行卡尾号 `card_last_four`、模糊匹配、别名映射及默认账户解析资金账户，补齐 `sync_id`（UUID）、`currency_code`、`native_amount`（支持 `exchange_rate_overrides` / `exchange_rates` 折算）、Unix 秒级 `happened_at` 及 `exclude_from_stats/budget = 0`。
+  - 实现落库层 **10 秒二次防重**（同 `ledger_id`、`type`、`amount`、`note`），并在启用云同步追踪（`tracks_cloud_changes`）时同步写入 `local_changes`，写成功后原子提交 `flutter.has_pending_native_writes = true`。
+- `lib/features/auto_capture/auto_capture_repository.dart`
+  - 封装前台 `commitTransaction`（校验、10 秒防重、叶子分类与账户/尾号匹配、`repo.addTransaction` 写入、`TxAuthorService.markCreatedC` 标记、刷新 `countsForLedgerProvider` / `statsRefreshProvider` / `budgetRefreshProvider` / `calendarRefreshProvider` / `PostProcessor.syncC`）。
+  - 封装 `consumePendingNativeWritesIfNeeded`（`prefs.reload()` 核验并重置 `has_pending_native_writes`、显式调用 `db.notifyUpdates({TableUpdate.onTable(db.transactions, kind: UpdateKind.insert)})` 唤醒首页实时流并全量刷新 Riverpod 账本统计与缓存）。
+  - 封装 `buildMetadataSnapshot`，导出当前账本可用叶子分类、非隐藏账户列表及云同步状态。
+- `android/app/src/test/kotlin/com/tntlikely/beecount/autocapture/StorageHelperUnitTest.kt`、`android/app/src/androidTest/kotlin/com/tntlikely/beecount/autocapture/DualModePersistenceTest.kt`
+  - 覆盖账户尾号/别名匹配、前台通道成功与失败/超时降级调度、`schemaVersion = 37` 真机 SQLite 写入、10 秒防重、缺库保护、`local_changes` 写入及 `getMetadataSnapshot` 缓存同步。
+
+**修改既有文件（仅既有入口与 `autocapture` 模块）**
+- `android/app/src/main/kotlin/com/tntlikely/beecount/autocapture/AutoCaptureManager.kt`：悬浮窗确认回调默认在后台工作线程执行双模落库调度（`commitAutoTransaction` 通道优先，未挂载/异常/超时自动降级 `NativeSqliteFallbackWriter`），并处理 Dart 推送的 `getMetadataSnapshot`。
+- `lib/features/auto_capture/auto_capture_channel.dart`：新增 `commitAutoTransaction` 与 `getMetadataSnapshot` 通道处理器，提供 `onAppForeground()` / `syncMetadataOnPause()` 生命周期同步及桌面小组件刷新钩子。
+- `lib/app.dart`：在 `BeeApp.initState` 首帧后、`AppLifecycleState.resumed` 与 `AppLifecycleState.paused` 接入前台脏标记消化、Riverpod/小组件刷新及分类/账户快照同步。
+- `test/features/auto_capture/auto_capture_channel_test.dart`：新增前台落库、10 秒防重、Riverpod 统计刷新与后台脏标记恢复流刷新用例。
+- `android/app/src/androidTest/kotlin/com/tntlikely/beecount/autocapture/OverlayManagerTest.kt`、`ParserEngineTest.kt`：补充测试夹具偏好与悬浮窗状态隔离，避免测试间相互污染。
+
+### 6.2 Gate 4 验收实测记录
+- `flutter analyze --no-pub lib/features/auto_capture test/features/auto_capture`：**0 issues**；`flutter analyze --no-pub lib test`：**0 error**（838 条既有 warning/info）。
+- `flutter test --no-pub test/features/auto_capture/auto_capture_channel_test.dart`：**7/7 用例通过**。
+- `.\gradlew.bat --offline --no-daemon --console=plain :app:testDevDebugUnitTest`（JDK 21）：**9/9 JVM 单测全部通过**（`OverlayHelperUnitTest` 5/5 + `ParserEngineUnitTest` 2/2 + `StorageHelperUnitTest` 2/2）。
+- `flutter build apk --debug --flavor dev --no-pub`：编译成功，产出 `build/app/outputs/flutter-apk/app-dev-debug.apk`（`aapt2` 核验包名 `com.tntlikely.beecount.custom`，应用名 `蜜蜂记账 Pro`）。
+- USB 真机实测（`NX741J`，序列号 `324753101270`，Android 16）：
+  - `adb -s 324753101270 shell am instrument -w -r -e package com.tntlikely.beecount.autocapture com.tntlikely.beecount.custom.test/androidx.test.runner.AndroidJUnitRunner`：**18/18 用例全部通过**（`CaptureLayerTest` 3/3 + `DualModePersistenceTest` 4/4 + `OverlayManagerTest` 7/7 + `ParserEngineTest` 4/4），0 失败、0 跳过。
+  - 真机实机验证 `com.tntlikely.beecount.custom`：冷启动、按 Home 进后台（`paused`）及回到前台（`resumed`）均实时触发 `[PERSIST] metadata_synced expense=101 income=40 accounts=0 tracksCloud=false committed=true` 并持久化到 `beecount_auto_capture_prefs.xml`。
+  - 真机离线 SQLite 脏标记恢复实测：在保留隔离包私有备份前提下向真机 `beecount.sqlite` 写入一笔原生直写格式交易（`瑞幸咖啡 ¥18.50`）并置位 `flutter.has_pending_native_writes=true`，冷启动后确认脏标记自动重置为 `false`、`uiautomator` 实测首页已渲染 `"瑞幸咖啡"` 与 `"18.50"`，测试完毕已完整还原设备私有备份。
