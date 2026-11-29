@@ -1,6 +1,6 @@
 # BeeCount Android 原生自动记账开发与验收记录
 
-- 文档状态：Phase 1 已完成（待确认后进入 Phase 2）
+- 文档状态：Phase 2 已完成（待确认后进入 Phase 3）
 - 适用范围：当前 fork `Luyuan3014/BeeCount` 的 `main` 分支
 - 指导规范：[DEV_GUIDE.md](../../DEV_GUIDE.md)
 - Phase 0 审计基线：[AUDIT_NOTES.md](../../AUDIT_NOTES.md)
@@ -13,7 +13,7 @@
 |---|---|---|---|---|
 | Phase 0 | 仓库深度审计与工程隔离（`.custom` 包名 / Flutter 3.50 兼容） | 已完成 | Gate 0 通过 | 2026-11-28 |
 | Phase 1 | 原生双通道采集层与去重总线 | 已完成 | Gate 1 通过 | 2026-11-28 |
-| Phase 2 | 混合语义解析引擎（本地正则 + AI 慢车道） | 待执行 | - | - |
+| Phase 2 | 混合语义解析引擎（本地正则 + AI 慢车道） | 已完成 | Gate 2 通过（含真机实测） | 2026-11-28 |
 | Phase 3 | 原生极简悬浮窗（`WindowManager` 倒计时卡片） | 待执行 | - | - |
 | Phase 4 | 双模安全落库与 Riverpod 状态刷新 | 待执行 | - | - |
 | Phase 5 | 设置页权限看板与端到端联调 | 待执行 | - | - |
@@ -74,3 +74,45 @@
 ### 3.3 边界与注意点
 - Windows 本机环境同时存在 `FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn` 与代理时，`storage.flutter-io.cn` 拉取 Flutter Android 引擎依赖可能超时；临时切换为 `https://storage.googleapis.com` 后可正常完成编译与缓存。
 - 本阶段未引入任何数据库或业务 UI 改动，等待开发者确认后进入 Phase 2（混合语义解析引擎）。
+---
+
+## 4. Phase 2：混合语义解析引擎（已完成）
+
+### 4.1 完成内容
+**新增独立文件**
+- `android/app/src/main/kotlin/com/tntlikely/beecount/autocapture/parser/ParsedTransaction.kt`
+  - 定义标准化解析模型：`type`、`amount`、`merchant`、`accountHint`、`categoryHint`、`note`、`confidence`。
+- `android/app/src/main/kotlin/com/tntlikely/beecount/autocapture/parser/RegexTransactionParser.kt`
+  - 实现微信支付凭证/通知、支付宝付款页/自动扣款/退款、云闪付及银行动账短信的规则提取与无障碍文本位置商户识别。
+  - 内置高频消费关键词到分类词典（餐饮、交通、购物、日用、娱乐、医疗、通讯、住房、服饰、美容、数码、教育、运动、快递）及收入分类（退款、收红包、工资、报销、理财）。
+  - 金额与商户均有效提取时设为 `confidence = 0.9f`，缺商户降为 `0.55f`。
+- `android/app/src/main/kotlin/com/tntlikely/beecount/autocapture/AutoCaptureManager.kt`
+  - 订阅 `CaptureEventBus` 事件流并注册 `com.tntlikely.beecount/auto_capture` `MethodChannel`；当 `confidence < 0.7f` 且 Flutter 引擎存活时调用 `parseRawPaymentText`，内置 3000ms 超时与主线程防死锁兜底，超时自动降级返回本地正则结果。
+- `lib/features/auto_capture/auto_capture_channel.dart`
+  - 复用 `AIProviderManager.isCapabilityConfigured(AICapabilityType.text)` 与 `aiBookkeeperProvider.extractTextBills(...)` 响应 `parseRawPaymentText`，带 3000ms 超时与异常降级保护。
+- `android/app/src/test/kotlin/com/tntlikely/beecount/autocapture/ParserEngineUnitTest.kt`、`android/app/src/androidTest/kotlin/com/tntlikely/beecount/autocapture/ParserEngineTest.kt`、`test/features/auto_capture/auto_capture_channel_test.dart`
+  - 覆盖微信/支付宝/云闪付/银行格式解析、AI 兜底与 3000ms 超时降级、以及 Dart 端 `AiBookkeeper` 桥接契约。
+
+**修改既有文件（最小化入口挂载）**
+- `android/app/src/main/kotlin/com/tntlikely/beecount/MainActivity.kt`：在 `configureFlutterEngine` / `cleanUpFlutterEngine` 中挂载与解绑 `AutoCaptureManager` 引擎桥接。
+- `lib/main.dart`：在 Android 启动入口调用 `AutoCaptureChannel.setup(container)`。
+- `android/app/src/main/kotlin/com/tntlikely/beecount/autocapture/capture/PaymentAccessibilityService.kt` 与 `PaymentNotificationService.kt`：连接时改调 `AutoCaptureManager.init(applicationContext)`，确保后台仅服务存活时即已订阅采集总线。
+
+### 4.2 Gate 2 验收实测记录
+- `flutter analyze --no-pub lib test`：0 error，新增文件 `lib/features/auto_capture` 与 `test/features/auto_capture` 为 0 issue。
+- `flutter test --no-pub test/features/auto_capture/auto_capture_channel_test.dart`：5/5 用例通过。
+- `.\gradlew.bat :app:testDevDebugUnitTest`：JVM 单测全部通过（微信/支付宝/云闪付/银行正则 + AI 合并 + 3000ms 超时降级）。
+- `flutter build apk --debug --flavor dev --no-pub`：编译通过，产物包名保持 `com.tntlikely.beecount.custom`（`蜜蜂记账 Pro`）。
+- 真机实测（设备 `NX741J`，序列号 `324753101270`，Android 16）：
+  - `.\gradlew.bat :app:connectedDevDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.tntlikely.beecount.autocapture`：7/7 用例全部通过（`CaptureLayerTest` 3/3 + `ParserEngineTest` 4/4），0 失败、0 跳过。
+  - Logcat（`log.tag.BeeCountAutoCapture=V`）实测捕获：
+    - `I BeeCountAutoCapture: [PARSE] fallback=regex reason=engine_not_alive pkg=com.android.mms`
+    - `I BeeCountAutoCapture: [PARSE] fallback=regex reason=ai_timeout_3000ms pkg=com.android.mms`
+    - `I BeeCountAutoCapture: [PARSE] pkg=com.eg.android.AlipayGphone type=expense amount=56.78 merchant="麦当劳" category="餐饮" account="支付宝" confidence=0.9`
+    - `I BeeCountAutoCapture: [GATE2-TEST] verified hybrid parser & timeout fallback`
+  - 真机冷启动独立测试包 `com.tntlikely.beecount.custom`（与原版 `com.tntlikely.beecount` 共存），无崩溃日志且正常输出 `[PARSER] AutoCaptureManager initialized` 与 `[PARSER] FlutterEngine bridge attached`。
+
+### 4.3 边界与注意点
+- 真机设备开启「USB 安装」后可通过 `adb` / `connectedDevDebugAndroidTest` 正常安装测试包；该机型默认 `log.tag=S` 抑制普通日志，实测 Logcat 需显式执行 `adb shell setprop log.tag.BeeCountAutoCapture V`。
+- 真机端尚未在 App UI 中配置在线 LLM Key 进行公网大模型 API 实呼（AI 桥接契约与 3000ms 超时降级已通过 `auto_capture_channel_test.dart`、`ParserEngineTest` 与 `ParserEngineUnitTest` 覆盖）。
+- 本阶段未涉及悬浮窗渲染与数据库写入，等待开发者确认后进入 Phase 3（原生极简悬浮窗）。
