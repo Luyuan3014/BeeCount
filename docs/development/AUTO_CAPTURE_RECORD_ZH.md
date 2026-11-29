@@ -1,6 +1,6 @@
 # BeeCount Android 原生自动记账开发与验收记录
 
-- 文档状态：Phase 2 已完成（待确认后进入 Phase 3）
+- 文档状态：Phase 3 已完成（Gate 3 含 USB 真机实测通过，待确认后进入 Phase 4）
 - 适用范围：当前 fork `Luyuan3014/BeeCount` 的 `main` 分支
 - 指导规范：[DEV_GUIDE.md](../../DEV_GUIDE.md)
 - Phase 0 审计基线：[AUDIT_NOTES.md](../../AUDIT_NOTES.md)
@@ -14,7 +14,7 @@
 | Phase 0 | 仓库深度审计与工程隔离（`.custom` 包名 / Flutter 3.50 兼容） | 已完成 | Gate 0 通过 | 2026-11-28 |
 | Phase 1 | 原生双通道采集层与去重总线 | 已完成 | Gate 1 通过 | 2026-11-28 |
 | Phase 2 | 混合语义解析引擎（本地正则 + AI 慢车道） | 已完成 | Gate 2 通过（含真机实测） | 2026-11-28 |
-| Phase 3 | 原生极简悬浮窗（`WindowManager` 倒计时卡片） | 待执行 | - | - |
+| Phase 3 | 原生极简悬浮窗（`WindowManager` 倒计时卡片） | 已完成 | Gate 3 通过（含真机实测） | 2026-11-29 |
 | Phase 4 | 双模安全落库与 Riverpod 状态刷新 | 待执行 | - | - |
 | Phase 5 | 设置页权限看板与端到端联调 | 待执行 | - | - |
 
@@ -115,4 +115,42 @@
 ### 4.3 边界与注意点
 - 真机设备开启「USB 安装」后可通过 `adb` / `connectedDevDebugAndroidTest` 正常安装测试包；该机型默认 `log.tag=S` 抑制普通日志，实测 Logcat 需显式执行 `adb shell setprop log.tag.BeeCountAutoCapture V`。
 - 真机端尚未在 App UI 中配置在线 LLM Key 进行公网大模型 API 实呼（AI 桥接契约与 3000ms 超时降级已通过 `auto_capture_channel_test.dart`、`ParserEngineTest` 与 `ParserEngineUnitTest` 覆盖）。
-- 本阶段未涉及悬浮窗渲染与数据库写入，等待开发者确认后进入 Phase 3（原生极简悬浮窗）。
+- 本阶段未涉及悬浮窗渲染与数据库写入，已于 2026-11-29 经确认进入 Phase 3。
+
+---
+
+## 5. Phase 3：原生极简悬浮窗（`WindowManager` 倒计时卡片）
+
+### 5.1 完成内容
+**交互设计稿（本地忽略目录，不提交）**
+- `.docs/design/auto_capture_overlay.html`：依据 `lib/styles/tokens.dart` 与 `lib/theme.dart` 蜜蜂金配色制作深/浅色交互原型。
+
+**新增独立文件**
+- `android/app/src/main/res/layout/overlay_auto_record.xml`
+  - 原生顶部圆角悬浮卡片布局，包含分类徽章、商户名、可点击分类/账户胶囊、等宽数字金额与倒计时提示、横向滚动内嵌选择条、手动模式「丢弃 / 确认记账」操作栏以及底部 3dp 倒计时进度条。
+- `android/app/src/main/kotlin/com/tntlikely/beecount/autocapture/overlay/AutoRecordOverlayManager.kt`
+  - 绑定 `ApplicationContext` 持有 `WindowManager`，使用 `TYPE_APPLICATION_OVERLAY`（API 26+）与 `fitInsetsTypes = 0` / `layoutInDisplayCutoutMode` 定位在状态栏/刘海安全区下方 `10dp` 处，自动适配系统深浅色模式。
+  - 实现 `3.5s`（`3500ms`）匀速倒计时确认；触摸卡片任意位置立即暂停倒计时并切换为手动确认模式。
+  - 封装 `SwipeDismissContainer`（同时覆盖无子视图消费 `ACTION_DOWN` 与从胶囊滑动的场景，并以屏幕坐标计算 `VelocityTracker` 甩动速度），支持左右滑动丢弃或未达阈值回弹。
+  - 点击分类/账户胶囊就地展开横向芯片条切换值；展示新事件前主动安全移除旧浮窗，杜绝重复叠加与 `WindowLeaked`。
+- `android/app/src/test/kotlin/com/tntlikely/beecount/autocapture/OverlayHelperUnitTest.kt`、`android/app/src/androidTest/kotlin/com/tntlikely/beecount/autocapture/OverlayManagerTest.kt`
+  - 覆盖金额符号格式化、缓存 JSON 安全解析、选项去重合并、滑动阈值判定、自动确认、触摸暂停、分类/账户切换、短距离回弹、滑动丢弃、深浅色与防叠加，以及授权 `SYSTEM_ALERT_WINDOW` 下的真实 `WindowManager` 挂载与移除。
+
+**修改既有文件（仅既有 `autocapture` 模块与独立多语言资源）**
+- `android/app/src/main/kotlin/com/tntlikely/beecount/autocapture/AutoCaptureManager.kt`：接入 `AutoRecordOverlayManager`、订阅采集总线自动弹窗、挂载 `triggerTestOverlay` / `dismissOverlay` / `hasOverlayPermission` `MethodChannel` 方法。
+- `android/app/src/main/res/values/auto_capture_strings.xml`、`values-zh-rTW/auto_capture_strings.xml`、`values-en/auto_capture_strings.xml`：补充悬浮窗简中/繁中/英文文案。
+
+### 5.2 Gate 3 验收实测记录
+- `flutter analyze --no-pub lib test`：0 error（838 issues，均为既有 warning/info）；`lib/features/auto_capture` 与 `test/features/auto_capture` 为 0 issue。
+- `flutter test --no-pub test/features/auto_capture/auto_capture_channel_test.dart`：5/5 用例通过。
+- `.\gradlew.bat --offline --no-daemon :app:testDevDebugUnitTest`：JVM 单测全部通过（`OverlayHelperUnitTest` 5/5 + `ParserEngineUnitTest` 2/2）。
+- `flutter build apk --debug --flavor dev --no-pub`：编译成功，产出 `build/app/outputs/flutter-apk/app-dev-debug.apk`（包名 `com.tntlikely.beecount.custom`）。
+- Android 模拟器实测（`Pixel_9_Pro`，Android 16，已授权 `SYSTEM_ALERT_WINDOW`）：
+  - `adb -s emulator-5554 shell am instrument -w -r -e package com.tntlikely.beecount.autocapture com.tntlikely.beecount.custom.test/androidx.test.runner.AndroidJUnitRunner`：**14/14 用例全部通过**（`CaptureLayerTest` 3/3 + `OverlayManagerTest` 7/7 + `ParserEngineTest` 4/4），0 失败、0 跳过。
+  - Logcat（`BeeCountAutoCapture:V`）实测捕获真实 `WindowManager` 弹窗、`touch_card`/`tap_category` 暂停、分类/账户修改、`swipe_dismiss` 及 `manager_dismiss` 全流程日志。
+
+### 5.3 USB 真机实测补充（`NX741J`）
+- 设备：`NX741J`（序列号 `324753101270`，Android 16，USB 调试连接），已通过 `appops set com.tntlikely.beecount.custom SYSTEM_ALERT_WINDOW allow` 授权悬浮窗权限并设置 `log.tag.BeeCountAutoCapture=V`。
+- 安装与运行：`.\gradlew.bat --no-daemon :app:installDevDebug :app:installDevDebugAndroidTest` 编译安装独立隔离包 `com.tntlikely.beecount.custom` 与测试包 `com.tntlikely.beecount.custom.test`（与原版 `com.tntlikely.beecount` 共存），执行 `adb -s 324753101270 shell am instrument -w -r -e package com.tntlikely.beecount.autocapture com.tntlikely.beecount.custom.test/androidx.test.runner.AndroidJUnitRunner`：**14/14 用例全部通过**（`CaptureLayerTest` 3/3 + `OverlayManagerTest` 7/7 + `ParserEngineTest` 4/4），0 失败、0 跳过。
+- 真机 Logcat 与冷启动：`BeeCountAutoCapture` 捕获到真实 `WindowManager` 弹窗（`[OVERLAY] shown`）、触摸暂停（`touch_card`/`tap_category`）、分类/账户切换、自动/手动确认、滑动/主动移除（`swipe_dismiss`/`manager_dismiss`）及总线触发弹窗日志；冷启动 `com.tntlikely.beecount.custom/.MainActivity` 无崩溃并输出 `AutoCaptureManager initialized` 与 `FlutterEngine bridge attached`。
+- 此前无线调试配对端口 `40739` 受阻问题已通过本次 USB 真机实测闭环；首次全包执行曾出现一次在 `ParserEngineTest` 处无响应超时，复跑 `ParserEngineTest` 单独用例（3.454s）及全包 14/14（8.6s）均稳定通过。
