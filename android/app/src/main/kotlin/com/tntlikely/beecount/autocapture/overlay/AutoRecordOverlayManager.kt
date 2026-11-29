@@ -1,0 +1,1160 @@
+package com.tntlikely.beecount.autocapture.overlay
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewOutlineProvider
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.tntlikely.beecount.R
+import com.tntlikely.beecount.autocapture.capture.CaptureEventBus
+import com.tntlikely.beecount.autocapture.capture.SlidingWindowCaptureBus
+import com.tntlikely.beecount.autocapture.parser.ParsedTransaction
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+enum class OverlayState {
+    IDLE,
+    COUNTDOWN,
+    PAUSED_MANUAL,
+    DISMISSING,
+}
+
+internal enum class PickerMode {
+    NONE,
+    CATEGORY,
+    ACCOUNT,
+}
+
+internal interface OverlayWindowHost {
+    fun canDrawOverlays(context: Context): Boolean
+    fun getTopSafeInsetPx(context: Context): Int
+    fun getScreenWidthPx(context: Context): Int
+    fun addView(view: View, params: WindowManager.LayoutParams)
+    fun updateViewLayout(view: View, params: WindowManager.LayoutParams)
+    fun removeView(view: View)
+}
+
+internal class RealWindowManagerHost(context: Context) : OverlayWindowHost {
+    private val windowManager =
+        context.applicationContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+    override fun canDrawOverlays(context: Context): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun getTopSafeInsetPx(context: Context): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return try {
+                val insets = windowManager.currentWindowMetrics.windowInsets
+                    .getInsetsIgnoringVisibility(
+                        WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout(),
+                    )
+                insets.top
+            } catch (_: Throwable) {
+                fallbackStatusBarHeight(context)
+            }
+        }
+        return fallbackStatusBarHeight(context)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun getScreenWidthPx(context: Context): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return try {
+                windowManager.currentWindowMetrics.bounds.width()
+            } catch (_: Throwable) {
+                context.resources.displayMetrics.widthPixels
+            }
+        }
+        return context.resources.displayMetrics.widthPixels
+    }
+
+    override fun addView(view: View, params: WindowManager.LayoutParams) {
+        windowManager.addView(view, params)
+    }
+
+    override fun updateViewLayout(view: View, params: WindowManager.LayoutParams) {
+        if (!view.isAttachedToWindow && view.parent == null) return
+        windowManager.updateViewLayout(view, params)
+    }
+
+    override fun removeView(view: View) {
+        if (!view.isAttachedToWindow && view.parent == null) return
+        try {
+            windowManager.removeViewImmediate(view)
+        } catch (_: IllegalArgumentException) {
+            // Already detached.
+        } catch (_: Throwable) {
+            // Ignore WindowManager teardown errors on service shutdown.
+        }
+    }
+
+    private fun fallbackStatusBarHeight(context: Context): Int {
+        val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (resId > 0) {
+            context.resources.getDimensionPixelSize(resId)
+        } else {
+            (24f * context.resources.displayMetrics.density).roundToInt()
+        }
+    }
+}
+
+internal object OverlayPresentationHelper {
+    val DEFAULT_EXPENSE_CATEGORIES = listOf(
+        "餐饮", "交通", "购物", "日用", "娱乐", "医疗", "通讯",
+        "住房", "服饰", "美容", "数码", "教育", "运动", "快递", "其他",
+    )
+    val DEFAULT_INCOME_CATEGORIES = listOf(
+        "退款", "收红包", "工资", "报销", "理财", "其他",
+    )
+    val DEFAULT_ACCOUNTS = listOf(
+        "微信", "支付宝", "花呗", "银行卡", "现金",
+    )
+
+    fun formatSignedAmount(type: String, amount: Double): String {
+        val safeAmount = abs(amount)
+        val sign = if (type == ParsedTransaction.TYPE_INCOME) "+" else "-"
+        return String.format(Locale.US, "%s¥%.2f", sign, safeAmount)
+    }
+
+    fun categoryBadgeSymbol(category: String): String = when {
+        category.contains("餐") || category.contains("咖啡") || category.contains("饮") -> "☕"
+        category.contains("交通") || category.contains("打车") || category.contains("出行") -> "🚕"
+        category.contains("购物") -> "🛍"
+        category.contains("日用") -> "🧻"
+        category.contains("娱乐") -> "🎬"
+        category.contains("医疗") -> "💊"
+        category.contains("通讯") -> "📱"
+        category.contains("住房") -> "🏠"
+        category.contains("服饰") -> "👕"
+        category.contains("美容") -> "✨"
+        category.contains("数码") -> "🎧"
+        category.contains("教育") -> "📚"
+        category.contains("运动") -> "🏃"
+        category.contains("快递") -> "📦"
+        category.contains("退款") -> "↩"
+        category.contains("红包") -> "🧧"
+        category.contains("工资") -> "💼"
+        category.contains("报销") -> "🧾"
+        category.contains("理财") -> "📈"
+        else -> "🐝"
+    }
+
+    fun mergeOptions(
+        current: String,
+        cached: List<String>,
+        defaults: List<String>,
+    ): List<String> {
+        val result = LinkedHashSet<String>()
+        val trimmedCurrent = current.trim()
+        if (trimmedCurrent.isNotEmpty()) {
+            result.add(trimmedCurrent)
+        }
+        val base = if (cached.isNotEmpty()) cached else defaults
+        base.forEach { item ->
+            val clean = item.trim()
+            if (clean.isNotEmpty()) result.add(clean)
+        }
+        if (result.isEmpty()) {
+            defaults.forEach { result.add(it) }
+        }
+        return result.toList()
+    }
+
+    fun parseCachedList(rawJson: String?): List<String> {
+        val text = rawJson?.trim().orEmpty()
+        if (!text.startsWith("[") || !text.endsWith("]")) return emptyList()
+        val result = ArrayList<String>()
+        var i = 1
+        val end = text.length - 1
+        while (i < end) {
+            while (i < end && (text[i].isWhitespace() || text[i] == ',')) i++
+            if (i >= end) break
+            if (text[i] != '"') return emptyList()
+            i++
+            val sb = StringBuilder()
+            var closed = false
+            while (i < end) {
+                val ch = text[i++]
+                if (ch == '"') {
+                    closed = true
+                    break
+                }
+                if (ch == '\\' && i < end) {
+                    val esc = text[i++]
+                    when (esc) {
+                        '"', '\\', '/' -> sb.append(esc)
+                        'n' -> sb.append('\n')
+                        'r' -> sb.append('\r')
+                        't' -> sb.append('\t')
+                        'u' -> if (i + 4 <= end) {
+                            text.substring(i, i + 4).toIntOrNull(16)?.let { sb.append(it.toChar()) }
+                            i += 4
+                        }
+                        else -> sb.append(esc)
+                    }
+                } else {
+                    sb.append(ch)
+                }
+            }
+            if (!closed) return emptyList()
+            val clean = sb.toString().trim()
+            if (clean.isNotEmpty()) result.add(clean)
+        }
+        return result
+    }
+
+    fun shouldDismissOnSwipe(
+        dxPx: Float,
+        velocityXPxPerSec: Float,
+        cardWidthPx: Int,
+        flingThresholdPxPerSec: Float,
+    ): Boolean {
+        val distanceThreshold = (cardWidthPx * 0.35f).coerceAtLeast(1f)
+        return abs(dxPx) >= distanceThreshold || abs(velocityXPxPerSec) >= flingThresholdPxPerSec
+    }
+}
+
+private data class OverlayPalette(
+    val isDark: Boolean,
+    val cardBackground: Int,
+    val cardBorder: Int,
+    val badgeBackground: Int,
+    val badgeBorder: Int,
+    val textPrimary: Int,
+    val textSecondary: Int,
+    val chipBackground: Int,
+    val chipBorder: Int,
+    val chipText: Int,
+    val activeChipBackground: Int,
+    val activeChipBorder: Int,
+    val activeChipText: Int,
+    val divider: Int,
+    val trackBackground: Int,
+    val accentHoney: Int,
+    val confirmText: Int,
+    val expenseAmount: Int,
+    val incomeAmount: Int,
+) {
+    companion object {
+        fun forMode(isDark: Boolean): OverlayPalette {
+            return if (isDark) {
+                OverlayPalette(
+                    isDark = true,
+                    cardBackground = Color.parseColor("#1C1C1E"),
+                    cardBorder = Color.parseColor("#3A3A3C"),
+                    badgeBackground = Color.parseColor("#2D2610"),
+                    badgeBorder = Color.parseColor("#59F8C91C"),
+                    textPrimary = Color.WHITE,
+                    textSecondary = Color.parseColor("#9CA3AF"),
+                    chipBackground = Color.parseColor("#2C2C2E"),
+                    chipBorder = Color.parseColor("#3A3A3C"),
+                    chipText = Color.parseColor("#E5E7EB"),
+                    activeChipBackground = Color.parseColor("#2D2610"),
+                    activeChipBorder = Color.parseColor("#F8C91C"),
+                    activeChipText = Color.parseColor("#FDE68A"),
+                    divider = Color.parseColor("#1FFFFFFF"),
+                    trackBackground = Color.parseColor("#2C2C2E"),
+                    accentHoney = Color.parseColor("#F8C91C"),
+                    confirmText = Color.parseColor("#1F1A00"),
+                    expenseAmount = Color.parseColor("#F87171"),
+                    incomeAmount = Color.parseColor("#34D399"),
+                )
+            } else {
+                OverlayPalette(
+                    isDark = false,
+                    cardBackground = Color.WHITE,
+                    cardBorder = Color.parseColor("#14111827"),
+                    badgeBackground = Color.parseColor("#FFF8E1"),
+                    badgeBorder = Color.parseColor("#59F8C91C"),
+                    textPrimary = Color.parseColor("#111827"),
+                    textSecondary = Color.parseColor("#6B7280"),
+                    chipBackground = Color.parseColor("#F3F4F6"),
+                    chipBorder = Color.parseColor("#E5E7EB"),
+                    chipText = Color.parseColor("#374151"),
+                    activeChipBackground = Color.parseColor("#FFF8E1"),
+                    activeChipBorder = Color.parseColor("#F8C91C"),
+                    activeChipText = Color.parseColor("#B45309"),
+                    divider = Color.parseColor("#0F000000"),
+                    trackBackground = Color.parseColor("#EEF0F3"),
+                    accentHoney = Color.parseColor("#F8C91C"),
+                    confirmText = Color.parseColor("#1F1A00"),
+                    expenseAmount = Color.parseColor("#EF4444"),
+                    incomeAmount = Color.parseColor("#22C55E"),
+                )
+            }
+        }
+    }
+}
+
+private class SwipeDismissContainer(
+    context: Context,
+    private val shouldIgnoreSwipeAt: (rawX: Float, rawY: Float) -> Boolean,
+    private val onTouchDown: () -> Unit,
+    private val onSwipeMove: (dxPx: Float) -> Unit,
+    private val onSwipeRelease: (dxPx: Float, velocityXPxPerSec: Float) -> Unit,
+) : FrameLayout(context) {
+
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var draggingHorizontally = false
+    private var velocityTracker: VelocityTracker? = null
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downRawX = ev.rawX
+                downRawY = ev.rawY
+                draggingHorizontally = false
+                recycleTracker()
+                velocityTracker = VelocityTracker.obtain()
+                addRawMovement(ev)
+                onTouchDown()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                addRawMovement(ev)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                addRawMovement(ev)
+                if (!draggingHorizontally) {
+                    recycleTracker()
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_MOVE && checkStartHorizontalDrag(ev)) {
+            return true
+        }
+        return super.onInterceptTouchEvent(ev)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> return true
+            MotionEvent.ACTION_MOVE -> {
+                // ViewGroup skips onInterceptTouchEvent when no child consumed ACTION_DOWN, so also detect drag here.
+                if (checkStartHorizontalDrag(event)) {
+                    onSwipeMove(event.rawX - downRawX)
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val dx = event.rawX - downRawX
+                val velocityX = velocityTracker?.let { tracker ->
+                    tracker.computeCurrentVelocity(1000)
+                    tracker.xVelocity
+                } ?: 0f
+                recycleTracker()
+                if (draggingHorizontally) {
+                    draggingHorizontally = false
+                    onSwipeRelease(dx, velocityX)
+                    return true
+                }
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun checkStartHorizontalDrag(ev: MotionEvent): Boolean {
+        if (draggingHorizontally) return true
+        if (shouldIgnoreSwipeAt(downRawX, downRawY)) {
+            return false
+        }
+        val dx = abs(ev.rawX - downRawX)
+        val dy = abs(ev.rawY - downRawY)
+        if (dx > touchSlop && dx > dy * 1.1f) {
+            draggingHorizontally = true
+            parent?.requestDisallowInterceptTouchEvent(true)
+            return true
+        }
+        return false
+    }
+
+    private fun addRawMovement(ev: MotionEvent) {
+        val tracker = velocityTracker ?: return
+        // Use screen-space coordinates because moving WindowManager params.x keeps window-local ev.x nearly fixed.
+        val rawCopy = MotionEvent.obtain(ev)
+        rawCopy.setLocation(ev.rawX, ev.rawY)
+        tracker.addMovement(rawCopy)
+        rawCopy.recycle()
+    }
+
+    private fun recycleTracker() {
+        velocityTracker?.recycle()
+        velocityTracker = null
+    }
+}
+class AutoRecordOverlayManager internal constructor(
+    context: Context,
+    private val windowHost: OverlayWindowHost,
+    private val countdownDurationMs: Long = DEFAULT_COUNTDOWN_MS,
+) {
+    constructor(context: Context) : this(
+        context = context,
+        windowHost = RealWindowManagerHost(context),
+        countdownDurationMs = DEFAULT_COUNTDOWN_MS,
+    )
+
+    private val appContext: Context = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val opToken = Any()
+
+    @Volatile
+    var state: OverlayState = OverlayState.IDLE
+        private set
+
+    @Volatile
+    var currentTransaction: ParsedTransaction? = null
+        private set
+
+    @Volatile
+    var autoConfirmEnabled: Boolean = true
+
+    @Volatile
+    var onConfirm: ((ParsedTransaction) -> Unit)? = null
+
+    @Volatile
+    var onDismiss: ((reason: String) -> Unit)? = null
+
+    internal var nightModeOverride: Boolean? = null
+
+    private var activeContainer: SwipeDismissContainer? = null
+    private var activeParams: WindowManager.LayoutParams? = null
+    private var activeCardWidthPx: Int = 0
+    private var activePalette: OverlayPalette = OverlayPalette.forMode(false)
+    private var activePickerMode: PickerMode = PickerMode.NONE
+    private var activeSessionId: Long = 0L
+
+    private var countdownStartUptimeMs: Long = 0L
+    private var countdownRunnable: Runnable? = null
+    private var swipeAnimator: ValueAnimator? = null
+
+    private var cardRoot: LinearLayout? = null
+    private var categoryBadge: TextView? = null
+    private var merchantView: TextView? = null
+    private var categoryChip: TextView? = null
+    private var accountChip: TextView? = null
+    private var amountView: TextView? = null
+    private var statusHintView: TextView? = null
+    private var pickerDivider: View? = null
+    private var pickerScroll: HorizontalScrollView? = null
+    private var pickerContainer: LinearLayout? = null
+    private var manualDivider: View? = null
+    private var manualActions: LinearLayout? = null
+    private var manualHintView: TextView? = null
+    private var discardBtn: TextView? = null
+    private var confirmBtn: TextView? = null
+    private var progressTrack: FrameLayout? = null
+    private var progressFill: View? = null
+
+    val isShowing: Boolean
+        get() = activeContainer != null && state != OverlayState.IDLE
+
+    internal val activeViewForTesting: View?
+        get() = activeContainer
+
+    fun canDrawOverlays(): Boolean = windowHost.canDrawOverlays(appContext)
+
+    fun show(transaction: ParsedTransaction): Boolean {
+        if (transaction.amount <= 0.0) {
+            logOverlay("skipped reason=invalid_amount")
+            return false
+        }
+        if (!windowHost.canDrawOverlays(appContext)) {
+            logOverlay("skipped reason=missing_overlay_permission")
+            return false
+        }
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return showOnMainThread(transaction)
+        }
+
+        mainHandler.removeCallbacksAndMessages(opToken)
+        mainHandler.postAtTime(
+            { showOnMainThread(transaction) },
+            opToken,
+            SystemClock.uptimeMillis(),
+        )
+        return true
+    }
+
+    fun pauseCountdown(reason: String = "user_touch") {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.postAtTime(
+                { pauseCountdown(reason) },
+                opToken,
+                SystemClock.uptimeMillis(),
+            )
+            return
+        }
+        if (state != OverlayState.COUNTDOWN) return
+        stopCountdownLoop()
+        state = OverlayState.PAUSED_MANUAL
+        renderInteractionState()
+        logOverlay("paused reason=$reason")
+    }
+
+    fun dismiss(reason: String = "manual_dismiss") {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.removeCallbacksAndMessages(opToken)
+            mainHandler.postAtTime(
+                { dismissInternal(reason, notifyDismiss = true) },
+                opToken,
+                SystemClock.uptimeMillis(),
+            )
+            return
+        }
+        dismissInternal(reason, notifyDismiss = true)
+    }
+
+    fun destroy() {
+        mainHandler.removeCallbacksAndMessages(opToken)
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            dismissInternal(reason = "destroy", notifyDismiss = false)
+            return
+        }
+        mainHandler.post { dismissInternal(reason = "destroy", notifyDismiss = false) }
+    }
+
+    private fun showOnMainThread(transaction: ParsedTransaction): Boolean {
+        if (!windowHost.canDrawOverlays(appContext)) {
+            logOverlay("skipped reason=missing_overlay_permission")
+            return false
+        }
+
+        // Prevent duplicate stacked overlay windows.
+        if (activeContainer != null) {
+            safeDetachActiveView()
+        }
+
+        activeSessionId += 1L
+        val sessionId = activeSessionId
+        currentTransaction = transaction
+        activePickerMode = PickerMode.NONE
+
+        val isDark = nightModeOverride ?: isSystemNightMode()
+        val palette = OverlayPalette.forMode(isDark)
+        activePalette = palette
+
+        val screenWidth = windowHost.getScreenWidthPx(appContext)
+        val cardWidth = min(screenWidth - dp(24), dp(420)).coerceAtLeast(dp(260))
+        activeCardWidthPx = cardWidth
+        val topOffset = windowHost.getTopSafeInsetPx(appContext) + dp(10)
+
+        val container = SwipeDismissContainer(
+            context = appContext,
+            shouldIgnoreSwipeAt = { rawX, rawY -> isTouchInsidePickerScroll(rawX, rawY) },
+            onTouchDown = { pauseCountdown("touch_card") },
+            onSwipeMove = { dx -> handleSwipeMove(dx) },
+            onSwipeRelease = { dx, velocityX -> handleSwipeRelease(dx, velocityX, sessionId) },
+        )
+
+        val inflated = LayoutInflater.from(appContext).inflate(
+            R.layout.overlay_auto_record,
+            container,
+            false,
+        )
+        container.addView(
+            inflated,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
+        bindViews(inflated)
+        applyPalette(palette)
+        bindTransactionViews(transaction)
+        wireClickListeners(sessionId)
+
+        val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val params = WindowManager.LayoutParams(
+            cardWidth,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0
+            y = topOffset
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+            }
+        }
+
+        try {
+            windowHost.addView(container, params)
+        } catch (t: Throwable) {
+            clearBoundViews()
+            state = OverlayState.IDLE
+            currentTransaction = null
+            logOverlay("add_failed error=${t.javaClass.simpleName}")
+            return false
+        }
+
+        activeContainer = container
+        activeParams = params
+
+        if (autoConfirmEnabled && countdownDurationMs > 0L) {
+            state = OverlayState.COUNTDOWN
+            renderInteractionState()
+            startCountdownLoop(sessionId)
+        } else {
+            state = OverlayState.PAUSED_MANUAL
+            renderInteractionState()
+        }
+
+        logOverlay(
+            "shown dark=$isDark type=${transaction.type} amount=${transaction.amount} " +
+                "merchant=\"${transaction.merchant}\" category=\"${transaction.categoryHint}\" " +
+                "account=\"${transaction.accountHint}\"",
+        )
+        return true
+    }
+
+    private fun bindViews(root: View) {
+        cardRoot = root.findViewById(R.id.overlay_card_root)
+        categoryBadge = root.findViewById(R.id.overlay_category_badge)
+        merchantView = root.findViewById(R.id.overlay_merchant)
+        categoryChip = root.findViewById(R.id.overlay_category_chip)
+        accountChip = root.findViewById(R.id.overlay_account_chip)
+        amountView = root.findViewById(R.id.overlay_amount)
+        statusHintView = root.findViewById(R.id.overlay_status_hint)
+        pickerDivider = root.findViewById(R.id.overlay_picker_divider)
+        pickerScroll = root.findViewById(R.id.overlay_picker_scroll)
+        pickerContainer = root.findViewById(R.id.overlay_picker_container)
+        manualDivider = root.findViewById(R.id.overlay_manual_divider)
+        manualActions = root.findViewById(R.id.overlay_manual_actions)
+        manualHintView = root.findViewById(R.id.overlay_manual_hint)
+        discardBtn = root.findViewById(R.id.overlay_btn_discard)
+        confirmBtn = root.findViewById(R.id.overlay_btn_confirm)
+        progressTrack = root.findViewById(R.id.overlay_progress_track)
+        progressFill = root.findViewById(R.id.overlay_progress_fill)
+    }
+
+    private fun clearBoundViews() {
+        cardRoot = null
+        categoryBadge = null
+        merchantView = null
+        categoryChip = null
+        accountChip = null
+        amountView = null
+        statusHintView = null
+        pickerDivider = null
+        pickerScroll = null
+        pickerContainer = null
+        manualDivider = null
+        manualActions = null
+        manualHintView = null
+        discardBtn = null
+        confirmBtn = null
+        progressTrack = null
+        progressFill = null
+    }
+    private fun applyPalette(palette: OverlayPalette) {
+        cardRoot?.apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpF(18f)
+                setColor(palette.cardBackground)
+                setStroke(dp(1), palette.cardBorder)
+            }
+            elevation = dpF(if (palette.isDark) 12f else 10f)
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
+        }
+        categoryBadge?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpF(12f)
+            setColor(palette.badgeBackground)
+            setStroke(dp(1), palette.badgeBorder)
+        }
+        merchantView?.setTextColor(palette.textPrimary)
+        statusHintView?.setTextColor(palette.textSecondary)
+        pickerDivider?.setBackgroundColor(palette.divider)
+        manualDivider?.setBackgroundColor(palette.divider)
+        manualHintView?.setTextColor(palette.textSecondary)
+
+        discardBtn?.apply {
+            setTextColor(palette.chipText)
+            background = pillDrawable(palette.chipBackground, palette.chipBorder)
+        }
+        confirmBtn?.apply {
+            setTextColor(palette.confirmText)
+            background = pillDrawable(palette.accentHoney, palette.accentHoney)
+        }
+        progressTrack?.setBackgroundColor(palette.trackBackground)
+        progressFill?.setBackgroundColor(palette.accentHoney)
+    }
+
+    private fun bindTransactionViews(transaction: ParsedTransaction) {
+        val category = transaction.categoryHint.ifBlank { ParsedTransaction.DEFAULT_CATEGORY }
+        val account = transaction.accountHint.ifBlank { DEFAULT_ACCOUNT_LABEL }
+        val merchant = transaction.merchant.ifBlank { category }
+
+        categoryBadge?.text = OverlayPresentationHelper.categoryBadgeSymbol(category)
+        merchantView?.text = merchant
+        categoryChip?.text = "$category ▾"
+        accountChip?.text = "$account ▾"
+        amountView?.apply {
+            text = OverlayPresentationHelper.formatSignedAmount(transaction.type, transaction.amount)
+            setTextColor(
+                if (transaction.type == ParsedTransaction.TYPE_INCOME) {
+                    activePalette.incomeAmount
+                } else {
+                    activePalette.expenseAmount
+                },
+            )
+        }
+        styleHeaderChips()
+    }
+
+    private fun styleHeaderChips() {
+        categoryChip?.apply {
+            val selected = activePickerMode == PickerMode.CATEGORY
+            setTextColor(if (selected) activePalette.activeChipText else activePalette.chipText)
+            background = pillDrawable(
+                if (selected) activePalette.activeChipBackground else activePalette.chipBackground,
+                if (selected) activePalette.activeChipBorder else activePalette.chipBorder,
+            )
+        }
+        accountChip?.apply {
+            val selected = activePickerMode == PickerMode.ACCOUNT
+            setTextColor(if (selected) activePalette.activeChipText else activePalette.chipText)
+            background = pillDrawable(
+                if (selected) activePalette.activeChipBackground else activePalette.chipBackground,
+                if (selected) activePalette.activeChipBorder else activePalette.chipBorder,
+            )
+        }
+    }
+
+    private fun wireClickListeners(sessionId: Long) {
+        categoryChip?.setOnClickListener {
+            if (sessionId != activeSessionId || state == OverlayState.DISMISSING) return@setOnClickListener
+            pauseCountdown("tap_category")
+            activePickerMode = if (activePickerMode == PickerMode.CATEGORY) {
+                PickerMode.NONE
+            } else {
+                PickerMode.CATEGORY
+            }
+            renderPickerStrip()
+        }
+        accountChip?.setOnClickListener {
+            if (sessionId != activeSessionId || state == OverlayState.DISMISSING) return@setOnClickListener
+            pauseCountdown("tap_account")
+            activePickerMode = if (activePickerMode == PickerMode.ACCOUNT) {
+                PickerMode.NONE
+            } else {
+                PickerMode.ACCOUNT
+            }
+            renderPickerStrip()
+        }
+        discardBtn?.setOnClickListener {
+            if (sessionId != activeSessionId) return@setOnClickListener
+            dismissInternal(reason = "manual_discard", notifyDismiss = true)
+        }
+        confirmBtn?.setOnClickListener {
+            if (sessionId != activeSessionId) return@setOnClickListener
+            confirmInternal(auto = false)
+        }
+    }
+
+    private fun renderInteractionState() {
+        val isCountdown = state == OverlayState.COUNTDOWN
+        progressTrack?.visibility = if (isCountdown) View.VISIBLE else View.GONE
+        manualDivider?.visibility = if (isCountdown) View.GONE else View.VISIBLE
+        manualActions?.visibility = if (isCountdown) View.GONE else View.VISIBLE
+
+        if (!isCountdown) {
+            statusHintView?.text = appContext.getString(R.string.auto_capture_overlay_manual_short)
+        }
+        renderPickerStrip()
+    }
+
+    private fun renderPickerStrip() {
+        styleHeaderChips()
+        val container = pickerContainer ?: return
+        val scroll = pickerScroll ?: return
+        val divider = pickerDivider ?: return
+
+        container.removeAllViews()
+        if (activePickerMode == PickerMode.NONE) {
+            divider.visibility = View.GONE
+            scroll.visibility = View.GONE
+            return
+        }
+
+        val tx = currentTransaction ?: return
+        val options = when (activePickerMode) {
+            PickerMode.CATEGORY -> loadCategoryOptions(tx)
+            PickerMode.ACCOUNT -> loadAccountOptions(tx)
+            PickerMode.NONE -> emptyList()
+        }
+        val activeValue = when (activePickerMode) {
+            PickerMode.CATEGORY -> tx.categoryHint.ifBlank { ParsedTransaction.DEFAULT_CATEGORY }
+            PickerMode.ACCOUNT -> tx.accountHint.ifBlank { DEFAULT_ACCOUNT_LABEL }
+            PickerMode.NONE -> ""
+        }
+
+        options.forEachIndexed { index, option ->
+            val chip = TextView(appContext).apply {
+                text = option
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(dp(11), dp(5), dp(11), dp(5))
+                val isSelected = option == activeValue
+                setTextColor(if (isSelected) activePalette.activeChipText else activePalette.chipText)
+                background = pillDrawable(
+                    if (isSelected) activePalette.activeChipBackground else activePalette.chipBackground,
+                    if (isSelected) activePalette.activeChipBorder else activePalette.chipBorder,
+                )
+                setOnClickListener {
+                    applyPickerSelection(option)
+                }
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                if (index > 0) marginStart = dp(6)
+            }
+            container.addView(chip, lp)
+        }
+
+        divider.visibility = View.VISIBLE
+        scroll.visibility = View.VISIBLE
+        scroll.scrollTo(0, 0)
+    }
+
+    private fun applyPickerSelection(selected: String) {
+        val current = currentTransaction ?: return
+        val updated = when (activePickerMode) {
+            PickerMode.CATEGORY -> current.copy(categoryHint = selected)
+            PickerMode.ACCOUNT -> current.copy(accountHint = selected)
+            PickerMode.NONE -> current
+        }
+        currentTransaction = updated
+        logOverlay("updated mode=${activePickerMode.name.lowercase()} value=\"$selected\"")
+        activePickerMode = PickerMode.NONE
+        bindTransactionViews(updated)
+        renderPickerStrip()
+    }
+
+    private fun startCountdownLoop(sessionId: Long) {
+        stopCountdownLoop()
+        countdownStartUptimeMs = SystemClock.uptimeMillis()
+        var lastTenths = -1
+
+        progressFill?.apply {
+            pivotX = 0f
+            scaleX = 1f
+        }
+
+        val runnable = object : Runnable {
+            override fun run() {
+                if (sessionId != activeSessionId || state != OverlayState.COUNTDOWN) return
+
+                val elapsed = (SystemClock.uptimeMillis() - countdownStartUptimeMs).coerceAtLeast(0L)
+                val remainingMs = (countdownDurationMs - elapsed).coerceAtLeast(0L)
+                val fraction = if (countdownDurationMs > 0L) {
+                    (remainingMs.toFloat() / countdownDurationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+
+                progressFill?.scaleX = fraction
+
+                val tenths = ((remainingMs + 99L) / 100L).toInt()
+                if (tenths != lastTenths) {
+                    lastTenths = tenths
+                    val secLabel = String.format(Locale.US, "%.1fs", tenths / 10f)
+                    statusHintView?.text = appContext.getString(
+                        R.string.auto_capture_overlay_countdown_fmt,
+                        secLabel,
+                    )
+                }
+
+                if (remainingMs <= 0L) {
+                    confirmInternal(auto = true)
+                    return
+                }
+
+                mainHandler.postDelayed(this, COUNTDOWN_FRAME_INTERVAL_MS)
+            }
+        }
+        countdownRunnable = runnable
+        runnable.run()
+    }
+
+    private fun stopCountdownLoop() {
+        countdownRunnable?.let { mainHandler.removeCallbacks(it) }
+        countdownRunnable = null
+    }
+
+    private fun handleSwipeMove(dxPx: Float) {
+        val container = activeContainer ?: return
+        val params = activeParams ?: return
+        if (state == OverlayState.DISMISSING) return
+        swipeAnimator?.cancel()
+        swipeAnimator = null
+
+        params.x = dxPx.roundToInt()
+        windowHost.updateViewLayout(container, params)
+        val width = activeCardWidthPx.coerceAtLeast(1)
+        cardRoot?.alpha = (1f - abs(dxPx) / (width * 0.85f)).coerceIn(0.15f, 1f)
+    }
+
+    private fun handleSwipeRelease(dxPx: Float, velocityXPxPerSec: Float, sessionId: Long) {
+        val container = activeContainer ?: return
+        val params = activeParams ?: return
+        if (sessionId != activeSessionId || state == OverlayState.DISMISSING) return
+
+        val width = activeCardWidthPx.coerceAtLeast(1)
+        val dismiss = OverlayPresentationHelper.shouldDismissOnSwipe(
+            dxPx = dxPx,
+            velocityXPxPerSec = velocityXPxPerSec,
+            cardWidthPx = width,
+            flingThresholdPxPerSec = dpF(SWIPE_FLING_VELOCITY_DP),
+        )
+
+        if (dismiss) {
+            state = OverlayState.DISMISSING
+            val direction = if (dxPx != 0f) {
+                if (dxPx > 0f) 1 else -1
+            } else if (velocityXPxPerSec >= 0f) {
+                1
+            } else {
+                -1
+            }
+            val targetX = direction * (width + dp(48)).toFloat()
+            animateWindowX(container, params, dxPx, targetX, durationMs = 160L) {
+                if (sessionId == activeSessionId) {
+                    dismissInternal(reason = "swipe_dismiss", notifyDismiss = true)
+                }
+            }
+        } else {
+            animateWindowX(container, params, dxPx, 0f, durationMs = 180L) {
+                if (sessionId == activeSessionId) {
+                    cardRoot?.alpha = 1f
+                }
+            }
+        }
+    }
+
+    private fun animateWindowX(
+        container: View,
+        params: WindowManager.LayoutParams,
+        fromX: Float,
+        toX: Float,
+        durationMs: Long,
+        onComplete: () -> Unit,
+    ) {
+        swipeAnimator?.cancel()
+        val width = activeCardWidthPx.coerceAtLeast(1)
+        var endedByCancel = false
+        val animator = ValueAnimator.ofFloat(fromX, toX).apply {
+            duration = durationMs
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                if (activeContainer !== container) return@addUpdateListener
+                val currentX = anim.animatedValue as Float
+                params.x = currentX.roundToInt()
+                windowHost.updateViewLayout(container, params)
+                cardRoot?.alpha = (1f - abs(currentX) / (width * 0.85f)).coerceIn(0f, 1f)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    endedByCancel = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (swipeAnimator === animation) {
+                        swipeAnimator = null
+                    }
+                    if (!endedByCancel) {
+                        onComplete()
+                    }
+                }
+            })
+        }
+        swipeAnimator = animator
+        animator.start()
+    }
+
+    private fun confirmInternal(auto: Boolean) {
+        if (state == OverlayState.DISMISSING || state == OverlayState.IDLE) return
+        val confirmedTx = currentTransaction
+        state = OverlayState.DISMISSING
+        safeDetachActiveView()
+        state = OverlayState.IDLE
+        currentTransaction = null
+
+        if (confirmedTx != null) {
+            logOverlay(
+                "confirmed mode=${if (auto) "auto" else "manual"} type=${confirmedTx.type} " +
+                    "amount=${confirmedTx.amount} merchant=\"${confirmedTx.merchant}\" " +
+                    "category=\"${confirmedTx.categoryHint}\" account=\"${confirmedTx.accountHint}\"",
+            )
+            onConfirm?.invoke(confirmedTx)
+        }
+    }
+
+    private fun dismissInternal(reason: String, notifyDismiss: Boolean) {
+        if (state == OverlayState.IDLE && activeContainer == null) return
+        state = OverlayState.DISMISSING
+        safeDetachActiveView()
+        state = OverlayState.IDLE
+        currentTransaction = null
+        logOverlay("dismissed reason=$reason")
+        if (notifyDismiss) {
+            onDismiss?.invoke(reason)
+        }
+    }
+
+    private fun safeDetachActiveView() {
+        stopCountdownLoop()
+        swipeAnimator?.cancel()
+        swipeAnimator = null
+        val view = activeContainer
+        activeContainer = null
+        activeParams = null
+        clearBoundViews()
+        if (view != null) {
+            windowHost.removeView(view)
+        }
+    }
+
+    private fun isTouchInsidePickerScroll(rawX: Float, rawY: Float): Boolean {
+        val scroll = pickerScroll ?: return false
+        if (scroll.visibility != View.VISIBLE) return false
+        val location = IntArray(2)
+        scroll.getLocationOnScreen(location)
+        val rect = Rect(
+            location[0],
+            location[1],
+            location[0] + scroll.width,
+            location[1] + scroll.height,
+        )
+        return rect.contains(rawX.roundToInt(), rawY.roundToInt())
+    }
+
+    private fun loadCategoryOptions(tx: ParsedTransaction): List<String> {
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val isIncome = tx.type == ParsedTransaction.TYPE_INCOME
+        val cached = OverlayPresentationHelper.parseCachedList(
+            prefs.getString(
+                if (isIncome) KEY_INCOME_CATEGORIES else KEY_EXPENSE_CATEGORIES,
+                null,
+            ),
+        )
+        val defaults = if (isIncome) {
+            OverlayPresentationHelper.DEFAULT_INCOME_CATEGORIES
+        } else {
+            OverlayPresentationHelper.DEFAULT_EXPENSE_CATEGORIES
+        }
+        return OverlayPresentationHelper.mergeOptions(tx.categoryHint, cached, defaults)
+    }
+
+    private fun loadAccountOptions(tx: ParsedTransaction): List<String> {
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val cached = OverlayPresentationHelper.parseCachedList(
+            prefs.getString(KEY_ACCOUNTS, null),
+        )
+        return OverlayPresentationHelper.mergeOptions(
+            tx.accountHint,
+            cached,
+            OverlayPresentationHelper.DEFAULT_ACCOUNTS,
+        )
+    }
+
+    private fun isSystemNightMode(): Boolean {
+        val nightMask = appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return nightMask == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun pillDrawable(fillColor: Int, strokeColor: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpF(999f)
+            setColor(fillColor)
+            setStroke(dp(1), strokeColor)
+        }
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * appContext.resources.displayMetrics.density).roundToInt()
+    }
+
+    private fun dpF(value: Float): Float {
+        return value * appContext.resources.displayMetrics.density
+    }
+
+    private fun logOverlay(message: String) {
+        if (!CaptureEventBus.testModeEnabled) return
+        try {
+            Log.i(SlidingWindowCaptureBus.TAG, "[OVERLAY] $message")
+        } catch (_: RuntimeException) {
+            // Allow JVM calls if Log is stubbed.
+        }
+    }
+
+    companion object {
+        const val DEFAULT_COUNTDOWN_MS = 3_500L
+        const val PREFS_NAME = "beecount_auto_capture_prefs"
+        const val KEY_EXPENSE_CATEGORIES = "expense_categories_json"
+        const val KEY_INCOME_CATEGORIES = "income_categories_json"
+        const val KEY_ACCOUNTS = "accounts_json"
+
+        private const val DEFAULT_ACCOUNT_LABEL = "默认账户"
+        private const val COUNTDOWN_FRAME_INTERVAL_MS = 16L
+        private const val SWIPE_FLING_VELOCITY_DP = 700f
+    }
+}
