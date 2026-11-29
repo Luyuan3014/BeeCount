@@ -4,12 +4,13 @@ import android.app.Notification
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.tntlikely.beecount.autocapture.AutoCaptureManager
 
 class PaymentNotificationService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        CaptureEventBus.configureTestMode(applicationContext)
+        AutoCaptureManager.init(applicationContext)
         CaptureEventBus.logLifecycle(CHANNEL_NAME, "Listener connected")
     }
 

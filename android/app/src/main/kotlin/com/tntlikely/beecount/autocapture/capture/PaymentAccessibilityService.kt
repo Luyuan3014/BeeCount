@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.tntlikely.beecount.autocapture.AutoCaptureManager
 
 class PaymentAccessibilityService : AccessibilityService() {
 
@@ -15,7 +16,7 @@ class PaymentAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        CaptureEventBus.configureTestMode(applicationContext)
+        AutoCaptureManager.init(applicationContext)
         CaptureEventBus.logLifecycle(CHANNEL_NAME, "Service connected")
     }
 

@@ -15,6 +15,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileInputStream
+import com.tntlikely.beecount.autocapture.AutoCaptureManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -161,6 +162,10 @@ class MainActivity: FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        AutoCaptureManager.attachFlutterEngine(
+            applicationContext,
+            flutterEngine.dartExecutor.binaryMessenger,
+        )
 
         // 日志桥接的MethodChannel
         val loggerChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LOGGER_CHANNEL)
@@ -557,6 +562,11 @@ class MainActivity: FlutterFragmentActivity() {
         } catch (e: Exception) {
             android.util.Log.e("MainActivity", "❌ 停止截图监听失败", e)
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        AutoCaptureManager.detachFlutterEngine(flutterEngine.dartExecutor.binaryMessenger)
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onDestroy() {
