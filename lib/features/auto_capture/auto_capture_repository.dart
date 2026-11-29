@@ -1,0 +1,445 @@
+import 'package:drift/drift.dart' as d;
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../data/db.dart';
+import '../../data/repositories/base_repository.dart';
+import '../../providers.dart';
+import '../../providers/budget_providers.dart';
+import '../../providers/calendar_providers.dart';
+import '../../providers/home_startup_preview_provider.dart';
+import '../../services/billing/category_matcher.dart';
+import '../../services/billing/post_processor.dart';
+import '../../services/data/tx_author_service.dart';
+import '../../services/system/logger_service.dart';
+
+class AutoCaptureRepository {
+  static const String _tag = 'AutoCaptureRepo';
+  static const String pendingNativeWritesPrefKey = 'has_pending_native_writes';
+  static const Duration dedupWindow = Duration(seconds: 10);
+  static const double _amountEpsilon = 0.0001;
+  static final RegExp _cardSuffixRegex =
+      RegExp(r'(?:尾号|[（(]|^|\D)(\d{4})(?:[)）]|\D|$)');
+
+  final ProviderContainer _container;
+  final DateTime Function() _now;
+
+  AutoCaptureRepository(
+    this._container, {
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
+
+  Future<bool> commitTransaction(
+    Map<String, dynamic> rawArgs, {
+    bool triggerSync = true,
+  }) async {
+    final rawAmount = (rawArgs['amount'] as num?)?.toDouble();
+    if (rawAmount == null || !rawAmount.isFinite || rawAmount <= 0) {
+      logger.warning(_tag, '跳过无效自动记账金额: ${rawArgs['amount']}');
+      return false;
+    }
+
+    final amount = rawAmount.abs();
+    final rawType = (rawArgs['type'] as String?)?.trim().toLowerCase();
+    final type = rawType == 'income' ? 'income' : 'expense';
+    final merchant = (rawArgs['merchant'] as String?)?.trim() ?? '';
+    final categoryName = (rawArgs['categoryName'] as String?)?.trim() ?? '';
+    final rawAccountName = (rawArgs['accountName'] as String?)?.trim() ?? '';
+    final accountName =
+        (rawAccountName == '默认账户' || rawAccountName == 'Default Account')
+            ? ''
+            : rawAccountName;
+    final rawNote = (rawArgs['note'] as String?)?.trim() ?? '';
+    final effectiveNote = rawNote.isNotEmpty ? rawNote : merchant;
+    final normalizedNote = effectiveNote.isEmpty ? null : effectiveNote;
+    final happenedAt = _now();
+
+    try {
+      final repo = _container.read(repositoryProvider);
+      final db = _container.read(databaseProvider);
+      final ledgerId = await _resolveActiveLedgerId(repo);
+      if (ledgerId == null) {
+        logger.warning(_tag, '未找到可用账本，放弃自动落库');
+        return false;
+      }
+
+      final isDup = await _isDuplicateWithinWindow(
+        db: db,
+        ledgerId: ledgerId,
+        type: type,
+        amount: amount,
+        effectiveNote: effectiveNote,
+        now: happenedAt,
+      );
+      if (isDup) {
+        logger.info(
+          _tag,
+          '[DEDUP-DB] 10秒内存在相同交易，跳过重复入账: ledger=$ledgerId amount=$amount note="$effectiveNote"',
+        );
+        return true;
+      }
+
+      final categoryId = await _matchCategoryId(
+        repo: repo,
+        type: type,
+        categoryName: categoryName,
+        merchant: merchant,
+        effectiveNote: effectiveNote,
+      );
+
+      final ledger = await repo.getLedgerById(ledgerId);
+      final ledgerBase =
+          (ledger != null && ledger.currency.trim().isNotEmpty)
+              ? ledger.currency.trim().toUpperCase()
+              : 'CNY';
+
+      final accountId = await _matchAccountId(
+        repo: repo,
+        type: type,
+        accountName: accountName,
+        ledgerBase: ledgerBase,
+      );
+
+      final txId = await repo.addTransaction(
+        ledgerId: ledgerId,
+        type: type,
+        amount: amount,
+        categoryId: categoryId,
+        accountId: accountId,
+        happenedAt: happenedAt,
+        note: normalizedNote,
+      );
+
+      await TxAuthorService.markCreatedC(_container, txId);
+      await refreshAfterTransactionChange(
+        ledgerId: ledgerId,
+        triggerSync: triggerSync,
+      );
+
+      logger.info(
+        _tag,
+        '自动记账落库成功: id=$txId ledger=$ledgerId type=$type amount=$amount catId=$categoryId acctId=$accountId',
+      );
+      return true;
+    } catch (e, st) {
+      logger.error(_tag, '自动记账前台落库失败', e, st);
+      return false;
+    }
+  }
+
+  Future<bool> consumePendingNativeWritesIfNeeded({
+    bool triggerSync = true,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final hasPending = prefs.getBool(pendingNativeWritesPrefKey) ?? false;
+      if (!hasPending) return false;
+
+      await prefs.setBool(pendingNativeWritesPrefKey, false);
+
+      final db = _container.read(databaseProvider);
+      final repo = _container.read(repositoryProvider);
+      final int fallbackLedgerId = _container.read(currentLedgerIdProvider);
+      final int ledgerId = (await _resolveActiveLedgerId(repo)) ?? fallbackLedgerId;
+
+      db.notifyUpdates({
+        d.TableUpdate.onTable(db.transactions, kind: d.UpdateKind.insert),
+      });
+
+      await refreshAfterTransactionChange(
+        ledgerId: ledgerId,
+        triggerSync: triggerSync,
+        clearPreviewCache: true,
+      );
+
+      logger.info(_tag, '已消化后台原生直写脏标记并刷新全局状态: ledger=$ledgerId');
+      return true;
+    } catch (e, st) {
+      logger.error(_tag, '消化后台原生直写脏标记失败', e, st);
+      return false;
+    }
+  }
+
+  Future<void> refreshAfterTransactionChange({
+    required int ledgerId,
+    bool triggerSync = true,
+    bool clearPreviewCache = false,
+  }) async {
+    if (clearPreviewCache) {
+      _container.read(homeStartupPreviewHandoffProvider).clear();
+    }
+    _container.read(cachedTransactionsProvider.notifier).state = null;
+    _container.invalidate(countsForLedgerProvider(ledgerId));
+    _container.read(statsRefreshProvider.notifier).state++;
+    _container.read(budgetRefreshProvider.notifier).state++;
+    _container.read(calendarRefreshProvider.notifier).state++;
+    _container.read(syncStatusRefreshProvider.notifier).state++;
+    _container.read(ledgerListRefreshProvider.notifier).state++;
+
+    if (triggerSync) {
+      try {
+        await PostProcessor.syncC(_container, ledgerId: ledgerId);
+      } catch (e, st) {
+        logger.warning(_tag, '自动记账后触发同步失败: $e\n$st');
+      }
+    }
+  }
+
+  Future<Map<String, dynamic>> buildMetadataSnapshot() async {
+    final repo = _container.read(repositoryProvider);
+    final int fallbackLedgerId = _container.read(currentLedgerIdProvider);
+    final int ledgerId = (await _resolveActiveLedgerId(repo)) ?? fallbackLedgerId;
+    final expenseCats = await repo.getUsableCategories('expense');
+    final incomeCats = await repo.getUsableCategories('income');
+    final accounts = await repo.getAllAccounts();
+
+    final tracksCloudChanges =
+        _container.read(activeCloudConfigProvider).valueOrNull?.tracksBeeCountChanges ??
+            false;
+
+    return <String, dynamic>{
+      'ledgerId': ledgerId,
+      'expenseCategories': _uniqueNames(expenseCats.map((c) => c.name)),
+      'incomeCategories': _uniqueNames(incomeCats.map((c) => c.name)),
+      'accounts': _uniqueNames(
+        accounts.where((a) => !a.hidden).map((a) => a.name),
+      ),
+      'tracksCloudChanges': tracksCloudChanges,
+    };
+  }
+
+  Future<int?> _resolveActiveLedgerId(BaseRepository repo) async {
+    var ledgerId = _container.read(currentLedgerIdProvider);
+    if (ledgerId <= 0) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final saved = prefs.getInt('current_ledger_id');
+        if (saved != null && saved > 0) {
+          ledgerId = saved;
+          _container.read(currentLedgerIdProvider.notifier).state = saved;
+        }
+      } catch (_) {}
+    }
+
+    if (ledgerId > 0) {
+      final current = await repo.getLedgerById(ledgerId);
+      if (current != null) return current.id;
+    }
+
+    final all = await repo.getAllLedgers();
+    if (all.isNotEmpty) {
+      final firstId = all.first.id;
+      _container.read(currentLedgerIdProvider.notifier).state = firstId;
+      return firstId;
+    }
+    return null;
+  }
+
+  Future<bool> _isDuplicateWithinWindow({
+    required BeeDatabase db,
+    required int ledgerId,
+    required String type,
+    required double amount,
+    required String effectiveNote,
+    required DateTime now,
+  }) async {
+    final cutoff = now.subtract(dedupWindow);
+    final recent = await (db.select(db.transactions)
+          ..where((t) =>
+              t.ledgerId.equals(ledgerId) &
+              t.type.equals(type) &
+              t.happenedAt.isBiggerOrEqualValue(cutoff)))
+        .get();
+
+    for (final row in recent) {
+      if ((row.amount - amount).abs() < _amountEpsilon &&
+          (row.note ?? '').trim() == effectiveNote) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<int?> _matchCategoryId({
+    required BaseRepository repo,
+    required String type,
+    required String categoryName,
+    required String merchant,
+    required String effectiveNote,
+  }) async {
+    final List<Category> usable = await repo.getUsableCategories(type);
+    if (usable.isEmpty) return null;
+
+    if (categoryName.isNotEmpty) {
+      final target = categoryName.toLowerCase();
+      for (final cat in usable) {
+        if (cat.name.trim().toLowerCase() == target) {
+          return cat.id;
+        }
+      }
+
+      final List<Category> topLevel = await repo.getTopLevelCategories(type);
+      for (final parent in topLevel) {
+        if (parent.name.trim().toLowerCase() == target) {
+          final children =
+              usable.where((c) => c.parentId == parent.id).toList();
+          if (children.isNotEmpty) {
+            final child = CategoryMatcher.matchChild(
+              parent: parent.name,
+              children: children,
+              note: effectiveNote,
+              sourceText: merchant,
+            );
+            return (child ?? children.first).id;
+          }
+        }
+      }
+
+      for (final cat in usable) {
+        final name = cat.name.trim().toLowerCase();
+        if (name.contains(target) || target.contains(name)) {
+          return cat.id;
+        }
+      }
+    }
+
+    final smartId = CategoryMatcher.smartMatch(
+      merchant: merchant,
+      fullText: '$merchant $effectiveNote'.trim(),
+      categories: usable,
+    );
+    if (smartId != null) return smartId;
+
+    const fallbackKeywords = ['其他', 'other', '其它', '杂项', 'misc'];
+    for (final keyword in fallbackKeywords) {
+      for (final cat in usable) {
+        if (cat.name.toLowerCase().contains(keyword)) {
+          return cat.id;
+        }
+      }
+    }
+    return usable.last.id;
+  }
+
+  Future<int?> _matchAccountId({
+    required BaseRepository repo,
+    required String type,
+    required String accountName,
+    required String ledgerBase,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final enabled = prefs.getBool('account_feature_enabled') ?? true;
+    if (!enabled) return null;
+
+    final List<Account> allAccounts = await repo.getAllAccounts();
+    final pool = allAccounts.where((a) => !a.hidden).toList(growable: false);
+    if (pool.isEmpty) return null;
+
+    if (accountName.isNotEmpty) {
+      final matched = matchAccountByHint(pool, accountName);
+      if (matched != null) return matched.id;
+    }
+
+    final defaultKey = type == 'income'
+        ? 'default_income_account_id'
+        : 'default_expense_account_id';
+    final defaultId = prefs.getInt(defaultKey);
+    if (defaultId != null) {
+      for (final acc in pool) {
+        if (acc.id == defaultId &&
+            acc.currency.trim().toUpperCase() == ledgerBase) {
+          return acc.id;
+        }
+      }
+    }
+    return null;
+  }
+
+  @visibleForTesting
+  static Account? matchAccountByHint(List<Account> pool, String hint) {
+    final target = hint.trim().toLowerCase();
+    if (target.isEmpty || pool.isEmpty) return null;
+
+    for (final acc in pool) {
+      if (acc.name.trim().toLowerCase() == target) {
+        return acc;
+      }
+    }
+
+    final suffix = _cardSuffixRegex.firstMatch(hint)?.group(1);
+    if (suffix != null) {
+      final tailMatches =
+          pool.where((a) => a.cardLastFour?.trim() == suffix).toList();
+      if (tailMatches.isNotEmpty) {
+        for (final acc in tailMatches) {
+          final bank = acc.bankName?.trim().toLowerCase() ?? '';
+          final name = acc.name.trim().toLowerCase();
+          if ((bank.isNotEmpty && target.contains(bank)) ||
+              (name.isNotEmpty && target.contains(name))) {
+            return acc;
+          }
+        }
+        return tailMatches.first;
+      }
+    }
+
+    for (final acc in pool) {
+      final name = acc.name.trim().toLowerCase();
+      final bank = acc.bankName?.trim().toLowerCase() ?? '';
+      if ((name.isNotEmpty && (name.contains(target) || target.contains(name))) ||
+          (bank.isNotEmpty && (target.contains(bank) || bank.contains(target)))) {
+        return acc;
+      }
+    }
+
+    const aliasMap = <String, List<String>>{
+      '微信': ['微信', 'wechat'],
+      '微信支付': ['微信', 'wechat'],
+      '微信钱包': ['微信', 'wechat'],
+      '零钱': ['微信', 'wechat'],
+      '零钱通': ['微信', 'wechat'],
+      '支付宝': ['支付宝', 'alipay'],
+      '余额宝': ['支付宝', 'alipay'],
+      '花呗': ['支付宝', 'alipay', '花呗'],
+      '云闪付': ['云闪付', '银联', 'unionpay'],
+    };
+    for (final entry in aliasMap.entries) {
+      if (target.contains(entry.key)) {
+        for (final alias in entry.value) {
+          for (final acc in pool) {
+            if (acc.name.toLowerCase().contains(alias) ||
+                acc.type.toLowerCase().contains(alias)) {
+              return acc;
+            }
+          }
+        }
+      }
+    }
+
+    if (target.contains('信用卡')) {
+      for (final acc in pool) {
+        if (acc.type.toLowerCase() == 'credit_card') return acc;
+      }
+    }
+    if (target.contains('储蓄卡') || target.contains('借记卡')) {
+      for (final acc in pool) {
+        if (acc.type.toLowerCase() == 'debit_card') return acc;
+      }
+    }
+    return null;
+  }
+
+  List<String> _uniqueNames(Iterable<String> names) {
+    final seen = <String>{};
+    final result = <String>[];
+    for (final name in names) {
+      final clean = name.trim();
+      if (clean.isNotEmpty && seen.add(clean)) {
+        result.add(clean);
+      }
+    }
+    return result;
+  }
+}
