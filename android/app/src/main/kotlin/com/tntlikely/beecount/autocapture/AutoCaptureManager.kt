@@ -10,6 +10,8 @@ import com.tntlikely.beecount.autocapture.capture.SlidingWindowCaptureBus
 import com.tntlikely.beecount.autocapture.overlay.AutoRecordOverlayManager
 import com.tntlikely.beecount.autocapture.parser.ParsedTransaction
 import com.tntlikely.beecount.autocapture.parser.RegexTransactionParser
+import com.tntlikely.beecount.autocapture.storage.NativeSqliteFallbackWriter
+import org.json.JSONArray
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.CountDownLatch
@@ -26,15 +28,27 @@ typealias AiFallbackInvoker = (
     callback: (Map<String, Any?>?) -> Unit,
 ) -> Unit
 
+typealias CommitChannelInvoker = (
+    payload: Map<String, Any>,
+    callback: (Boolean) -> Unit,
+) -> Unit
+
+typealias NativeFallbackWriterInvoker = (
+    transaction: ParsedTransaction,
+) -> Boolean
+
 object AutoCaptureManager {
 
     const val CHANNEL_NAME = "com.tntlikely.beecount/auto_capture"
     const val METHOD_PARSE_RAW_PAYMENT_TEXT = "parseRawPaymentText"
+    const val METHOD_COMMIT_AUTO_TRANSACTION = "commitAutoTransaction"
+    const val METHOD_GET_METADATA_SNAPSHOT = "getMetadataSnapshot"
     const val METHOD_TRIGGER_TEST_OVERLAY = "triggerTestOverlay"
     const val METHOD_DISMISS_OVERLAY = "dismissOverlay"
     const val METHOD_HAS_OVERLAY_PERMISSION = "hasOverlayPermission"
     const val AI_FALLBACK_THRESHOLD = 0.7f
     const val AI_TIMEOUT_MS = 3_000L
+    const val COMMIT_TIMEOUT_MS = 5_000L
 
     private const val MODULE_TAG = "PARSER"
 
@@ -55,7 +69,13 @@ object AutoCaptureManager {
     var overlayEnabled: Boolean = true
 
     @Volatile
+    var autoPersistOnConfirm: Boolean = true
+
+    @Volatile
     var onTransactionConfirmed: ((ParsedTransaction) -> Unit)? = null
+
+    @Volatile
+    var onTransactionPersisted: ((ParsedTransaction, Boolean) -> Unit)? = null
 
     @Volatile
     private var overlayManager: AutoRecordOverlayManager? = null
@@ -89,7 +109,14 @@ object AutoCaptureManager {
             synchronized(this) {
                 if (overlayManager == null) {
                     overlayManager = AutoRecordOverlayManager(safeAppContext).apply {
-                        onConfirm = { tx -> onTransactionConfirmed?.invoke(tx) }
+                        onConfirm = { tx ->
+                            onTransactionConfirmed?.invoke(tx)
+                            if (autoPersistOnConfirm) {
+                                persistTransactionAsync(tx) { persisted ->
+                                    onTransactionPersisted?.invoke(tx, persisted)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -112,6 +139,9 @@ object AutoCaptureManager {
                 }
                 METHOD_HAS_OVERLAY_PERMISSION -> {
                     result.success(overlayManager?.canDrawOverlays() == true)
+                }
+                METHOD_GET_METADATA_SNAPSHOT -> {
+                    result.success(cacheMetadataSnapshot(context.applicationContext, call.arguments))
                 }
                 else -> result.notImplemented()
             }
@@ -379,6 +409,189 @@ object AutoCaptureManager {
             note = finalNote,
             confidence = boostedConfidence,
         )
+    }
+
+    fun persistTransactionAsync(
+        transaction: ParsedTransaction,
+        timeoutMs: Long = COMMIT_TIMEOUT_MS,
+        commitInvoker: CommitChannelInvoker? = null,
+        fallbackInvoker: NativeFallbackWriterInvoker? = null,
+        callback: ((Boolean) -> Unit)? = null,
+    ) {
+        workerExecutor.execute {
+            val persisted = persistTransaction(
+                transaction = transaction,
+                timeoutMs = timeoutMs,
+                commitInvoker = commitInvoker,
+                fallbackInvoker = fallbackInvoker,
+            )
+            callback?.invoke(persisted)
+        }
+    }
+
+    fun persistTransaction(
+        transaction: ParsedTransaction,
+        timeoutMs: Long = COMMIT_TIMEOUT_MS,
+        commitInvoker: CommitChannelInvoker? = null,
+        fallbackInvoker: NativeFallbackWriterInvoker? = null,
+    ): Boolean {
+        if (!transaction.amount.isFinite() || transaction.amount <= 0.0) {
+            logPersistNote("skip=true reason=invalid_amount amount=${transaction.amount}")
+            return false
+        }
+
+        val activeChannel = methodChannel
+        val channelCommitter = commitInvoker ?: buildCommitInvoker(activeChannel)
+        if (channelCommitter != null) {
+            val canAwaitOnCurrentThread = commitInvoker != null ||
+                Looper.myLooper() != Looper.getMainLooper()
+            if (canAwaitOnCurrentThread) {
+                val committed = invokeCommitWithTimeout(
+                    payload = transaction.toChannelMap(),
+                    timeoutMs = timeoutMs,
+                    invoker = channelCommitter,
+                )
+                if (committed) {
+                    logPersistNote("mode=flutter_channel amount=${transaction.amount} merchant=\"${transaction.merchant}\"")
+                    return true
+                }
+                logPersistNote("fallback=sqlite reason=channel_failed_or_timeout amount=${transaction.amount}")
+            } else {
+                logPersistNote("fallback=sqlite reason=main_thread_guard amount=${transaction.amount}")
+            }
+        } else {
+            logPersistNote("mode=native_sqlite_fallback reason=engine_not_alive amount=${transaction.amount}")
+        }
+
+        val fallback = fallbackInvoker ?: appContext?.let { ctx ->
+            { tx: ParsedTransaction -> NativeSqliteFallbackWriter(ctx).insertTransaction(tx) }
+        } ?: return false
+
+        val ok = fallback(transaction)
+        logPersistNote("mode=native_sqlite_fallback success=$ok amount=${transaction.amount}")
+        return ok
+    }
+
+    internal fun cacheMetadataSnapshot(context: Context, arguments: Any?): Boolean {
+        val args = arguments as? Map<*, *> ?: return false
+        val expenseCategories = extractStringList(args["expenseCategories"])
+        val incomeCategories = extractStringList(args["incomeCategories"])
+        val accounts = extractStringList(args["accounts"])
+        val tracksCloudChanges = args["tracksCloudChanges"] as? Boolean ?: false
+
+        val prefs = context.getSharedPreferences(
+            AutoRecordOverlayManager.PREFS_NAME,
+            Context.MODE_PRIVATE,
+        )
+        val committed = prefs.edit()
+            .putString(AutoRecordOverlayManager.KEY_EXPENSE_CATEGORIES, JSONArray(expenseCategories).toString())
+            .putString(AutoRecordOverlayManager.KEY_INCOME_CATEGORIES, JSONArray(incomeCategories).toString())
+            .putString(AutoRecordOverlayManager.KEY_ACCOUNTS, JSONArray(accounts).toString())
+            .putBoolean(NativeSqliteFallbackWriter.KEY_TRACKS_CLOUD_CHANGES, tracksCloudChanges)
+            .commit()
+        logPersistNote(
+            "metadata_synced expense=${expenseCategories.size} income=${incomeCategories.size} " +
+                "accounts=${accounts.size} tracksCloud=$tracksCloudChanges committed=$committed",
+        )
+        return committed
+    }
+
+    private fun extractStringList(raw: Any?): List<String> {
+        val items = raw as? List<*> ?: return emptyList()
+        val seen = LinkedHashSet<String>()
+        for (item in items) {
+            val clean = (item as? String)?.trim().orEmpty()
+            if (clean.isNotEmpty()) {
+                seen.add(clean)
+            }
+        }
+        return seen.toList()
+    }
+
+    private fun buildCommitInvoker(channel: MethodChannel?): CommitChannelInvoker? {
+        if (channel == null) return null
+        return { payload, callback ->
+            mainHandler.post {
+                val activeChannel = methodChannel
+                if (activeChannel !== channel) {
+                    callback(false)
+                    return@post
+                }
+                try {
+                    activeChannel.invokeMethod(
+                        METHOD_COMMIT_AUTO_TRANSACTION,
+                        payload,
+                        object : MethodChannel.Result {
+                            override fun success(result: Any?) {
+                                callback(result == true)
+                            }
+
+                            override fun error(
+                                errorCode: String,
+                                errorMessage: String?,
+                                errorDetails: Any?,
+                            ) {
+                                logPersistNote("channel_commit_error=$errorCode")
+                                callback(false)
+                            }
+
+                            override fun notImplemented() {
+                                logPersistNote("channel_commit_not_implemented")
+                                callback(false)
+                            }
+                        },
+                    )
+                } catch (t: Throwable) {
+                    logPersistNote("channel_commit_exception=${t.javaClass.simpleName}")
+                    callback(false)
+                }
+            }
+        }
+    }
+
+    private fun invokeCommitWithTimeout(
+        payload: Map<String, Any>,
+        timeoutMs: Long,
+        invoker: CommitChannelInvoker,
+    ): Boolean {
+        val latch = CountDownLatch(1)
+        val committed = AtomicBoolean(false)
+        val finished = AtomicBoolean(false)
+
+        try {
+            invoker(payload) { ok ->
+                if (finished.compareAndSet(false, true)) {
+                    committed.set(ok)
+                    latch.countDown()
+                }
+            }
+        } catch (t: Throwable) {
+            logPersistNote("commit_dispatch_error=${t.javaClass.simpleName}")
+            return false
+        }
+
+        val completedInTime = try {
+            latch.await(timeoutMs.coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+
+        if (!completedInTime) {
+            finished.set(true)
+            logPersistNote("commit_timeout_${timeoutMs}ms")
+            return false
+        }
+        return committed.get()
+    }
+
+    private fun logPersistNote(message: String) {
+        if (!CaptureEventBus.testModeEnabled) return
+        try {
+            Log.i(SlidingWindowCaptureBus.TAG, "[PERSIST] $message")
+        } catch (_: RuntimeException) {
+            // Ignore in pure JVM tests.
+        }
     }
 
     private fun logParseResult(packageName: String, parsed: ParsedTransaction) {
