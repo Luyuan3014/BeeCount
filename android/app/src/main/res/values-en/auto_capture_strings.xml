@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="auto_capture_accessibility_label">BeeCount Pro Auto Capture</string>
+    <string name="auto_capture_accessibility_description">Used only when enabled to detect payment completion amounts in supported payment apps for local auto-recording. All data stays on your device.</string>
+    <string name="auto_capture_notification_label">BeeCount Pro Payment Notification Listener</string>
+</resources>

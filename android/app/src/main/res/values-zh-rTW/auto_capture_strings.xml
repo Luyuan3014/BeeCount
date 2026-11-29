@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="auto_capture_accessibility_label">蜜蜂記帳 Pro · 自動記帳</string>
+    <string name="auto_capture_accessibility_description">僅在您開啟後，用於識別微信、支付寶、雲閃付等支付成功頁面金額並輔助快速記帳，所有資料僅儲存在本地。</string>
+    <string name="auto_capture_notification_label">蜜蜂記帳 Pro · 動帳通知監聽</string>
+</resources>

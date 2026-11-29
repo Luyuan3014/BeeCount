@@ -32,6 +32,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Required for biometric authentication -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Required for auto-capture overlay window (Phase 3+) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     
     <application
         android:label="${appName}"
@@ -276,6 +278,31 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/bee_trail_widget_info" />
         </receiver>
+
+        <!-- 自动记账：无障碍支付界面采集服务 -->
+        <service
+            android:name=".autocapture.capture.PaymentAccessibilityService"
+            android:label="@string/auto_capture_accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- 自动记账：通知栏动账监听服务 -->
+        <service
+            android:name=".autocapture.capture.PaymentNotificationService"
+            android:label="@string/auto_capture_notification_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
     </application>
     <!-- Required to query activities that can process text, see:
