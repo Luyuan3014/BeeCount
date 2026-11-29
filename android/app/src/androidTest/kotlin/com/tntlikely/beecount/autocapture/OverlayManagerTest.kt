@@ -33,11 +33,15 @@ import java.util.concurrent.atomic.AtomicReference
 class OverlayManagerTest {
 
     private lateinit var appContext: Context
+    private var savedAutoPrefs: Map<String, *>? = null
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
     @Before
     fun setUp() {
         appContext = instrumentation.targetContext.applicationContext
+        val prefs = appContext.getSharedPreferences(AutoRecordOverlayManager.PREFS_NAME, Context.MODE_PRIVATE)
+        savedAutoPrefs = prefs.all.toMap()
+        prefs.edit().clear().commit()
         CaptureEventBus.testModeEnabled = true
         AutoCaptureManager.init(appContext)
         instrumentation.runOnMainSync {
@@ -50,6 +54,18 @@ class OverlayManagerTest {
         instrumentation.runOnMainSync {
             AutoCaptureManager.dismissOverlay()
         }
+        val prefs = appContext.getSharedPreferences(AutoRecordOverlayManager.PREFS_NAME, Context.MODE_PRIVATE)
+        val editor = prefs.edit().clear()
+        savedAutoPrefs?.forEach { (k, v) ->
+            when (v) {
+                is String -> editor.putString(k, v)
+                is Boolean -> editor.putBoolean(k, v)
+                is Int -> editor.putInt(k, v)
+                is Long -> editor.putLong(k, v)
+                is Float -> editor.putFloat(k, v)
+            }
+        }
+        editor.commit()
     }
 
     @Test
