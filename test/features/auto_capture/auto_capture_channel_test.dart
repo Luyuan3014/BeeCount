@@ -13,8 +13,13 @@ import 'package:beecount/ai/core/bill_info.dart';
 import 'package:beecount/data/db.dart';
 import 'package:beecount/data/repositories/local/local_repository.dart';
 import 'package:beecount/features/auto_capture/auto_capture_channel.dart';
+import 'package:beecount/features/auto_capture/auto_capture_repository.dart';
 import 'package:beecount/providers/ai_chat_providers.dart';
+import 'package:beecount/providers/budget_providers.dart';
+import 'package:beecount/providers/calendar_providers.dart';
 import 'package:beecount/providers/database_providers.dart';
+import 'package:beecount/providers/statistics_providers.dart';
+import 'package:beecount/providers/ui_state_providers.dart';
 
 class _FakeExtractionEngine implements AiExtractionEngine {
   final Future<List<BillInfo>> Function(String text, AiExtractionContext ctx)
@@ -257,5 +262,229 @@ void main() {
     );
     zeroAmountBridge.dispose();
     container.dispose();
+  });
+
+  test(
+      'commitAutoTransaction writes Drift row, matches metadata, deduplicates within 10s, and refreshes Riverpod state',
+      () async {
+    final db = BeeDatabase.forTesting(NativeDatabase.memory());
+    final repo = LocalRepository(db);
+    final ledgerId = await repo.createLedger(name: '默认账本', currency: 'CNY');
+    final parentFoodId = await repo.createCategory(name: '餐饮', kind: 'expense');
+    final coffeeId = await repo.createSubCategory(
+      parentId: parentFoodId,
+      name: '咖啡饮品',
+      kind: 'expense',
+    );
+    await repo.createCategory(name: '其他', kind: 'expense');
+    final cmbId = await repo.createAccount(
+      ledgerId: ledgerId,
+      name: '招行信用卡',
+      type: 'credit_card',
+      bankName: '招商银行',
+      cardLastFour: '6688',
+    );
+    await repo.createAccount(
+      ledgerId: ledgerId,
+      name: '微信零钱',
+      type: 'wechat',
+    );
+
+    var fakeNow = DateTime(2026, 11, 29, 10, 0, 0);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        repositoryProvider.overrideWithValue(repo),
+        currentLedgerIdProvider.overrideWith((ref) => ledgerId),
+      ],
+    );
+
+    final streamEvents = <int>[];
+    final sub = repo.watchTransactionsWithCategoryAll(ledgerId: ledgerId).listen(
+      (rows) => streamEvents.add(rows.length),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    final repository = AutoCaptureRepository(container, now: () => fakeNow);
+    final bridge = AutoCaptureChannel.forTesting(
+      container,
+      repository: repository,
+    );
+
+    final initialStatsTick = container.read(statsRefreshProvider);
+    final initialBudgetTick = container.read(budgetRefreshProvider);
+    final initialCalendarTick = container.read(calendarRefreshProvider);
+    final initialCounts =
+        await container.read(countsForLedgerProvider(ledgerId).future);
+    expect(initialCounts.txCount, 0);
+
+    final ok1 = await invokeChannel('commitAutoTransaction', {
+      'type': 'expense',
+      'amount': 18.50,
+      'merchant': '瑞幸咖啡',
+      'categoryName': '餐饮',
+      'accountName': '招商银行信用卡(6688)',
+      'note': '瑞幸咖啡',
+    });
+    expect(ok1, isTrue);
+
+    expect(container.read(statsRefreshProvider), initialStatsTick + 1);
+    expect(container.read(budgetRefreshProvider), initialBudgetTick + 1);
+    expect(container.read(calendarRefreshProvider), initialCalendarTick + 1);
+
+    final updatedCounts =
+        await container.read(countsForLedgerProvider(ledgerId).future);
+    expect(updatedCounts.txCount, 1);
+
+    final rowsAfterFirst = await (db.select(db.transactions)..where((t) => t.ledgerId.equals(ledgerId))).get();
+    expect(rowsAfterFirst.length, 1);
+    expect(rowsAfterFirst.first.amount, 18.50);
+    expect(rowsAfterFirst.first.categoryId, coffeeId);
+    expect(rowsAfterFirst.first.accountId, cmbId);
+    expect(rowsAfterFirst.first.note, '瑞幸咖啡');
+    expect(rowsAfterFirst.first.currencyCode, 'CNY');
+    expect(rowsAfterFirst.first.nativeAmount, 18.50);
+    expect(rowsAfterFirst.first.syncId, isNotNull);
+
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(streamEvents.last, 1);
+
+    // Within 10s: identical amount + note is deduplicated cleanly
+    fakeNow = fakeNow.add(const Duration(seconds: 5));
+    final okDup = await invokeChannel('commitAutoTransaction', {
+      'type': 'expense',
+      'amount': 18.50,
+      'merchant': '瑞幸咖啡',
+      'categoryName': '餐饮',
+      'accountName': '招商银行信用卡(6688)',
+      'note': '瑞幸咖啡',
+    });
+    expect(okDup, isTrue);
+    expect((await (db.select(db.transactions)..where((t) => t.ledgerId.equals(ledgerId))).get()).length, 1);
+
+    // After 10s window passes: new record is persisted
+    fakeNow = fakeNow.add(const Duration(seconds: 7));
+    final ok2 = await invokeChannel('commitAutoTransaction', {
+      'type': 'expense',
+      'amount': 18.50,
+      'merchant': '瑞幸咖啡',
+      'categoryName': '餐饮',
+      'accountName': '招商银行信用卡(6688)',
+      'note': '瑞幸咖啡',
+    });
+    expect(ok2, isTrue);
+    expect((await (db.select(db.transactions)..where((t) => t.ledgerId.equals(ledgerId))).get()).length, 2);
+
+    // Invalid amount returns false
+    final invalidOk = await invokeChannel('commitAutoTransaction', {
+      'type': 'expense',
+      'amount': 0.0,
+      'merchant': '无效',
+    });
+    expect(invalidOk, isFalse);
+
+    await sub.cancel();
+    bridge.dispose();
+    container.dispose();
+    await db.close();
+  });
+
+  test(
+      'syncOnForeground consumes native dirty flag, triggers Drift stream + Riverpod refresh, and pushes metadata snapshot',
+      () async {
+    final db = BeeDatabase.forTesting(NativeDatabase.memory());
+    final repo = LocalRepository(db);
+    final ledgerId = await repo.createLedger(name: '主账本', currency: 'CNY');
+    final parentId = await repo.createCategory(name: '居家', kind: 'expense');
+    await repo.createSubCategory(parentId: parentId, name: '水电', kind: 'expense');
+    await repo.createCategory(name: '餐饮', kind: 'expense');
+    await repo.createCategory(name: '工资', kind: 'income');
+    await repo.createAccount(ledgerId: ledgerId, name: '微信零钱', type: 'wechat');
+    final hiddenAcctId =
+        await repo.createAccount(ledgerId: ledgerId, name: '停用旧卡', type: 'debit_card');
+    await repo.updateAccount(hiddenAcctId, hidden: true);
+
+    final pushedCalls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel(AutoCaptureChannel.channelName),
+      (MethodCall call) async {
+        pushedCalls.add(call);
+        return true;
+      },
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        repositoryProvider.overrideWithValue(repo),
+        currentLedgerIdProvider.overrideWith((ref) => ledgerId),
+      ],
+    );
+
+    // Subscribe to Drift transaction stream before external raw SQLite write.
+    final streamCounts = <int>[];
+    final sub = repo.watchTransactionsWithCategoryAll(ledgerId: ledgerId).listen(
+      (rows) => streamCounts.add(rows.length),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(streamCounts.last, 0);
+
+    // Simulate NativeSqliteFallbackWriter inserting directly via SQLite (bypassing Drift DAO)
+    // and setting flutter.has_pending_native_writes = true.
+    await db.customStatement(
+      "INSERT INTO transactions (ledger_id, type, amount, note, happened_at, sync_id, exclude_from_stats, exclude_from_budget, currency_code, native_amount) "
+      "VALUES (?, 'expense', 32.0, '原生后台测试', strftime('%s', 'now'), 'native-sync-1', 0, 0, 'CNY', 32.0)",
+      [ledgerId],
+    );
+    SharedPreferences.setMockInitialValues({
+      'has_pending_native_writes': true,
+    });
+    // Ensure Drift stream has NOT noticed the raw SQLite insert yet.
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(streamCounts.last, 0);
+
+    final bridge = AutoCaptureChannel.forTesting(container);
+    final beforeStatsTick = container.read(statsRefreshProvider);
+    final beforeBudgetTick = container.read(budgetRefreshProvider);
+    container.read(cachedTransactionsProvider.notifier).state = const [];
+
+    final consumed = await bridge.syncOnForeground();
+    expect(consumed, isTrue);
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('has_pending_native_writes'), isFalse);
+    expect(container.read(cachedTransactionsProvider), isNull);
+    expect(container.read(statsRefreshProvider), beforeStatsTick + 1);
+    expect(container.read(budgetRefreshProvider), beforeBudgetTick + 1);
+
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(streamCounts.last, 1);
+
+    // Verify metadata snapshot pushed to native contains only usable leaf categories & non-hidden accounts
+    final metaCall = pushedCalls.where((c) => c.method == 'getMetadataSnapshot').single;
+    final metaMap = Map<String, dynamic>.from(metaCall.arguments as Map);
+    expect(metaMap['ledgerId'], ledgerId);
+    expect(metaMap['expenseCategories'], containsAll(['水电', '餐饮']));
+    expect(metaMap['expenseCategories'], isNot(contains('居家')));
+    expect(metaMap['incomeCategories'], contains('工资'));
+    expect(metaMap['accounts'], equals(['微信零钱']));
+
+    // Also verify pull-style getMetadataSnapshot channel method returns the same structure
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel(AutoCaptureChannel.channelName),
+      null,
+    );
+    final pulled = await invokeChannel('getMetadataSnapshot', null);
+    expect((pulled as Map)['accounts'], equals(['微信零钱']));
+
+    // Second foreground sync without dirty flag returns false
+    expect(await bridge.syncOnForeground(), isFalse);
+
+    await sub.cancel();
+    bridge.dispose();
+    container.dispose();
+    await db.close();
   });
 }
