@@ -11,6 +11,7 @@ import 'skins/premium_skin_canvas.dart';
 import 'skins/premium_skins.dart';
 import 'pages/auth/bindings/login_2fa_challenge_view.dart';
 import 'theme.dart';
+import 'features/auto_capture/auto_capture_channel.dart';
 import 'providers.dart';
 import 'providers/font_scale_provider.dart';
 import 'utils/app_localizations_resolver.dart';
@@ -136,6 +137,7 @@ Future<void> runBeeCount({PremiumSkins? premiumSkins}) async {
   // 初始化图片分享处理服务（Android专属）
   if (Platform.isAndroid) {
     _setupImageShareHandler(container);
+    AutoCaptureChannel.setup(container);
   }
 
   // 启动 URL 监听（用于快捷指令/AppLink 自动记账）
