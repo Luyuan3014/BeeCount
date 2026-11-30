@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import com.tntlikely.beecount.autocapture.capture.CaptureEventBus
 import com.tntlikely.beecount.autocapture.capture.SlidingWindowCaptureBus
+import com.tntlikely.beecount.autocapture.overlay.OverlayPresentationHelper
 import com.tntlikely.beecount.autocapture.parser.ParsedTransaction
 import java.io.File
 import java.util.Locale
@@ -337,6 +338,19 @@ class NativeSqliteFallbackWriter internal constructor(
                     ?.let { return it.id }
             }
 
+            val synonyms = OverlayPresentationHelper.categorySynonyms(hint)
+            if (synonyms.isNotEmpty()) {
+                usable.firstOrNull { it.name.trim().lowercase(Locale.ROOT) in synonyms }
+                    ?.let { return it.id }
+                val synonymParent = allRows.firstOrNull {
+                    it.parentId == null && it.name.trim().lowercase(Locale.ROOT) in synonyms
+                }
+                if (synonymParent != null) {
+                    usable.firstOrNull { it.parentId == synonymParent.id }
+                        ?.let { return it.id }
+                }
+            }
+
             usable.firstOrNull {
                 val n = it.name.trim().lowercase(Locale.ROOT)
                 n.contains(hintLower) || hintLower.contains(n)
@@ -656,14 +670,27 @@ class NativeSqliteFallbackWriter internal constructor(
 
         private val ACCOUNT_ALIAS_MAP = mapOf(
             "微信" to listOf("微信", "wechat"),
+            "wechat" to listOf("微信", "wechat"),
             "微信支付" to listOf("微信", "wechat"),
             "微信钱包" to listOf("微信", "wechat"),
             "零钱" to listOf("微信", "wechat"),
             "零钱通" to listOf("微信", "wechat"),
             "支付宝" to listOf("支付宝", "alipay"),
+            "支付寶" to listOf("支付宝", "支付寶", "alipay"),
+            "alipay" to listOf("支付宝", "支付寶", "alipay"),
             "余额宝" to listOf("支付宝", "alipay"),
             "花呗" to listOf("支付宝", "alipay", "花呗"),
-            "云闪付" to listOf("云闪付", "银联", "unionpay"),
+            "花唄" to listOf("支付宝", "alipay", "花呗", "花唄"),
+            "huabei" to listOf("支付宝", "alipay", "花呗", "huabei"),
+            "云闪付" to listOf("云闪付", "雲閃付", "银联", "unionpay"),
+            "雲閃付" to listOf("云闪付", "雲閃付", "银联", "unionpay"),
+            "unionpay" to listOf("云闪付", "雲閃付", "银联", "unionpay"),
+            "现金" to listOf("现金", "現金", "cash"),
+            "現金" to listOf("现金", "現金", "cash"),
+            "cash" to listOf("现金", "現金", "cash"),
+            "银行卡" to listOf("银行卡", "銀行卡", "bank card", "debit_card"),
+            "銀行卡" to listOf("银行卡", "銀行卡", "bank card", "debit_card"),
+            "bank card" to listOf("银行卡", "銀行卡", "bank card", "debit_card"),
         )
 
         internal fun readLongPref(prefs: SharedPreferences, key: String): Long? {
@@ -730,11 +757,11 @@ class NativeSqliteFallbackWriter internal constructor(
                 }?.let { return it }
             }
 
-            if (target.contains("信用卡")) {
+            if (target.contains("信用卡") || target.contains("credit card")) {
                 accounts.firstOrNull { it.type.equals("credit_card", ignoreCase = true) }
                     ?.let { return it }
             }
-            if (target.contains("储蓄卡") || target.contains("借记卡")) {
+            if (target.contains("储蓄卡") || target.contains("儲蓄卡") || target.contains("借记卡") || target.contains("debit card")) {
                 accounts.firstOrNull { it.type.equals("debit_card", ignoreCase = true) }
                     ?.let { return it }
             }
