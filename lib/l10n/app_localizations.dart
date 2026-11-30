@@ -19310,6 +19310,288 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add your first account'**
   String get accountsEmptyAction;
+
+  /// No description provided for @autoCaptureEntryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto Capture (Native)'**
+  String get autoCaptureEntryTitle;
+
+  /// No description provided for @autoCaptureEntryDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Monitor payment screens & bank notifications with a floating confirmation card'**
+  String get autoCaptureEntryDesc;
+
+  /// No description provided for @autoCaptureTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto Capture'**
+  String get autoCaptureTitle;
+
+  /// No description provided for @autoCaptureSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Detect payments via Accessibility & Notification Listener. Status refreshes automatically when returning to the app.'**
+  String get autoCaptureSubtitle;
+
+  /// No description provided for @autoCaptureRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get autoCaptureRefresh;
+
+  /// No description provided for @autoCaptureRestrictedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Android 13+ Restricted Settings'**
+  String get autoCaptureRestrictedTitle;
+
+  /// No description provided for @autoCaptureRestrictedDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'If sideloaded, open System Settings -> App info -> top-right menu -> Allow restricted settings before enabling Accessibility or Notification access.'**
+  String get autoCaptureRestrictedDesc;
+
+  /// No description provided for @autoCaptureOpenAppInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'Open App Info'**
+  String get autoCaptureOpenAppInfo;
+
+  /// No description provided for @autoCaptureSectionPermissions.
+  ///
+  /// In en, this message translates to:
+  /// **'System Permissions'**
+  String get autoCaptureSectionPermissions;
+
+  /// No description provided for @autoCapturePermAccessibility.
+  ///
+  /// In en, this message translates to:
+  /// **'Accessibility Service'**
+  String get autoCapturePermAccessibility;
+
+  /// No description provided for @autoCapturePermAccessibilityDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Read payment success screens in WeChat, Alipay, UnionPay, Meituan & JD'**
+  String get autoCapturePermAccessibilityDesc;
+
+  /// No description provided for @autoCapturePermNotification.
+  ///
+  /// In en, this message translates to:
+  /// **'Notification Access'**
+  String get autoCapturePermNotification;
+
+  /// No description provided for @autoCapturePermNotificationDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Capture password-free payments, auto-debits & bank alerts'**
+  String get autoCapturePermNotificationDesc;
+
+  /// No description provided for @autoCapturePermOverlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Display Over Other Apps'**
+  String get autoCapturePermOverlay;
+
+  /// No description provided for @autoCapturePermOverlayDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the compact floating confirmation card after payment'**
+  String get autoCapturePermOverlayDesc;
+
+  /// No description provided for @autoCapturePermBattery.
+  ///
+  /// In en, this message translates to:
+  /// **'Ignore Battery Optimization'**
+  String get autoCapturePermBattery;
+
+  /// No description provided for @autoCapturePermBatteryDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Prevent the system from killing background listeners'**
+  String get autoCapturePermBatteryDesc;
+
+  /// No description provided for @autoCaptureStatusEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled'**
+  String get autoCaptureStatusEnabled;
+
+  /// No description provided for @autoCaptureStatusDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Not Enabled'**
+  String get autoCaptureStatusDisabled;
+
+  /// No description provided for @autoCaptureStatusExempt.
+  ///
+  /// In en, this message translates to:
+  /// **'Exempted'**
+  String get autoCaptureStatusExempt;
+
+  /// No description provided for @autoCaptureStatusNotExempt.
+  ///
+  /// In en, this message translates to:
+  /// **'Not Exempted'**
+  String get autoCaptureStatusNotExempt;
+
+  /// No description provided for @autoCaptureSectionControls.
+  ///
+  /// In en, this message translates to:
+  /// **'Capture & Overlay'**
+  String get autoCaptureSectionControls;
+
+  /// No description provided for @autoCaptureMasterTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Auto Capture'**
+  String get autoCaptureMasterTitle;
+
+  /// No description provided for @autoCaptureMasterDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Listen to payment results and show the floating card when active'**
+  String get autoCaptureMasterDesc;
+
+  /// No description provided for @autoCaptureAutoConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'3.5s Auto Confirm'**
+  String get autoCaptureAutoConfirmTitle;
+
+  /// No description provided for @autoCaptureAutoConfirmDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Save automatically after countdown; turn off to require manual confirmation'**
+  String get autoCaptureAutoConfirmDesc;
+
+  /// No description provided for @autoCaptureSectionApps.
+  ///
+  /// In en, this message translates to:
+  /// **'Monitored Apps & Sources'**
+  String get autoCaptureSectionApps;
+
+  /// No description provided for @autoCaptureAppWechat.
+  ///
+  /// In en, this message translates to:
+  /// **'WeChat'**
+  String get autoCaptureAppWechat;
+
+  /// No description provided for @autoCaptureAppWechatDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'WeChat Pay result screens & payment notifications'**
+  String get autoCaptureAppWechatDesc;
+
+  /// No description provided for @autoCaptureAppAlipay.
+  ///
+  /// In en, this message translates to:
+  /// **'Alipay'**
+  String get autoCaptureAppAlipay;
+
+  /// No description provided for @autoCaptureAppAlipayDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Alipay payment screens, Huabei & auto-debit notices'**
+  String get autoCaptureAppAlipayDesc;
+
+  /// No description provided for @autoCaptureAppUnionPay.
+  ///
+  /// In en, this message translates to:
+  /// **'UnionPay'**
+  String get autoCaptureAppUnionPay;
+
+  /// No description provided for @autoCaptureAppUnionPayDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'UnionPay payment screens & card notifications'**
+  String get autoCaptureAppUnionPayDesc;
+
+  /// No description provided for @autoCaptureAppMeituan.
+  ///
+  /// In en, this message translates to:
+  /// **'Meituan'**
+  String get autoCaptureAppMeituan;
+
+  /// No description provided for @autoCaptureAppMeituanDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Meituan payment success screens & notifications'**
+  String get autoCaptureAppMeituanDesc;
+
+  /// No description provided for @autoCaptureAppJd.
+  ///
+  /// In en, this message translates to:
+  /// **'JD.com'**
+  String get autoCaptureAppJd;
+
+  /// No description provided for @autoCaptureAppJdDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'JD Pay result screens & Baitiao notifications'**
+  String get autoCaptureAppJdDesc;
+
+  /// No description provided for @autoCaptureAppBanks.
+  ///
+  /// In en, this message translates to:
+  /// **'Bank & SMS Alerts'**
+  String get autoCaptureAppBanks;
+
+  /// No description provided for @autoCaptureAppBanksDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Bank app & SMS transaction notifications'**
+  String get autoCaptureAppBanksDesc;
+
+  /// No description provided for @autoCaptureSectionTest.
+  ///
+  /// In en, this message translates to:
+  /// **'End-to-End Test'**
+  String get autoCaptureSectionTest;
+
+  /// No description provided for @autoCaptureTestTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Simulate Payment Event'**
+  String get autoCaptureTestTitle;
+
+  /// No description provided for @autoCaptureTestDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Simulates a \"Luckin Coffee ¥18.50\" payment through parsing, floating overlay, and ledger persistence.'**
+  String get autoCaptureTestDesc;
+
+  /// No description provided for @autoCaptureSimulateButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Simulate Test Overlay'**
+  String get autoCaptureSimulateButton;
+
+  /// No description provided for @autoCaptureSimulateAutoToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Test overlay shown — auto-confirming in 3.5s'**
+  String get autoCaptureSimulateAutoToast;
+
+  /// No description provided for @autoCaptureSimulateManualToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Test overlay shown — tap Confirm to record'**
+  String get autoCaptureSimulateManualToast;
+
+  /// No description provided for @autoCaptureOverlayRequiredToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enable \"Display Over Other Apps\" permission first'**
+  String get autoCaptureOverlayRequiredToast;
+
+  /// No description provided for @autoCaptureLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load auto capture status'**
+  String get autoCaptureLoadError;
 }
 
 class _AppLocalizationsDelegate

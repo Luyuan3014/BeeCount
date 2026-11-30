@@ -10432,6 +10432,149 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get accountsEmptyAction => '添加第一个账户';
+
+  @override
+  String get autoCaptureEntryTitle => '自动记账（原生增强）';
+
+  @override
+  String get autoCaptureEntryDesc => '无障碍与动账通知双通道监听，消费后悬浮窗快速入账';
+
+  @override
+  String get autoCaptureTitle => '自动记账（原生增强）';
+
+  @override
+  String get autoCaptureSubtitle => '通过无障碍与动账通知双通道识别消费，切回应用自动刷新权限状态。';
+
+  @override
+  String get autoCaptureRefresh => '刷新';
+
+  @override
+  String get autoCaptureRestrictedTitle => 'Android 13+ 受限制设置提示';
+
+  @override
+  String get autoCaptureRestrictedDesc =>
+      '若侧载安装后无法开启无障碍或通知读取，请前往「系统设置 → 应用信息 → 右上角三点 → 允许受限制的设置」。';
+
+  @override
+  String get autoCaptureOpenAppInfo => '打开应用信息';
+
+  @override
+  String get autoCaptureSectionPermissions => '系统权限状态';
+
+  @override
+  String get autoCapturePermAccessibility => '无障碍服务';
+
+  @override
+  String get autoCapturePermAccessibilityDesc => '识别微信、支付宝、云闪付、美团、京东支付成功页金额';
+
+  @override
+  String get autoCapturePermNotification => '通知读取权';
+
+  @override
+  String get autoCapturePermNotificationDesc => '捕获免密支付、自动扣款及银行动账通知';
+
+  @override
+  String get autoCapturePermOverlay => '悬浮窗权限';
+
+  @override
+  String get autoCapturePermOverlayDesc => '消费后在屏幕顶部弹出极简确认卡片';
+
+  @override
+  String get autoCapturePermBattery => '忽略电池优化';
+
+  @override
+  String get autoCapturePermBatteryDesc => '防止锁屏或后台清理导致监听中断';
+
+  @override
+  String get autoCaptureStatusEnabled => '已开启';
+
+  @override
+  String get autoCaptureStatusDisabled => '未开启';
+
+  @override
+  String get autoCaptureStatusExempt => '已豁免';
+
+  @override
+  String get autoCaptureStatusNotExempt => '未豁免';
+
+  @override
+  String get autoCaptureSectionControls => '采集与交互';
+
+  @override
+  String get autoCaptureMasterTitle => '启用自动记账';
+
+  @override
+  String get autoCaptureMasterDesc => '开启后自动监听支付结果并弹出悬浮窗';
+
+  @override
+  String get autoCaptureAutoConfirmTitle => '3.5 秒自动确认';
+
+  @override
+  String get autoCaptureAutoConfirmDesc => '开启后倒计时结束自动入账；关闭则等待手动确认';
+
+  @override
+  String get autoCaptureSectionApps => '监控应用与动账来源';
+
+  @override
+  String get autoCaptureAppWechat => '微信';
+
+  @override
+  String get autoCaptureAppWechatDesc => '微信支付结果页与微信支付通知';
+
+  @override
+  String get autoCaptureAppAlipay => '支付宝';
+
+  @override
+  String get autoCaptureAppAlipayDesc => '支付成功页、花呗与免密扣款通知';
+
+  @override
+  String get autoCaptureAppUnionPay => '云闪付';
+
+  @override
+  String get autoCaptureAppUnionPayDesc => '云闪付支付结果与银联通知';
+
+  @override
+  String get autoCaptureAppMeituan => '美团';
+
+  @override
+  String get autoCaptureAppMeituanDesc => '美团支付成功页与账单通知';
+
+  @override
+  String get autoCaptureAppJd => '京东';
+
+  @override
+  String get autoCaptureAppJdDesc => '京东支付成功页与白条通知';
+
+  @override
+  String get autoCaptureAppBanks => '银行与短信动账';
+
+  @override
+  String get autoCaptureAppBanksDesc => '各银行 App 及短信动账提醒';
+
+  @override
+  String get autoCaptureSectionTest => '端到端联调';
+
+  @override
+  String get autoCaptureTestTitle => '模拟消费验证闭环';
+
+  @override
+  String get autoCaptureTestDesc =>
+      '模拟发送一条「瑞幸咖啡 ¥18.50」支付事件，依次走通解析、悬浮窗确认与账本入库。';
+
+  @override
+  String get autoCaptureSimulateButton => '模拟测试悬浮窗';
+
+  @override
+  String get autoCaptureSimulateAutoToast => '已弹出测试悬浮窗，3.5 秒后自动入账';
+
+  @override
+  String get autoCaptureSimulateManualToast => '已弹出测试悬浮窗，请点击确认记账';
+
+  @override
+  String get autoCaptureOverlayRequiredToast => '请先开启悬浮窗权限后再测试';
+
+  @override
+  String get autoCaptureLoadError => '自动记账状态加载失败';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -20693,4 +20836,147 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get accountsEmptyAction => '新增第一個帳戶';
+
+  @override
+  String get autoCaptureEntryTitle => '自動記帳（原生增強）';
+
+  @override
+  String get autoCaptureEntryDesc => '無障礙與動帳通知雙通道監聽，消費後懸浮窗快速入帳';
+
+  @override
+  String get autoCaptureTitle => '自動記帳（原生增強）';
+
+  @override
+  String get autoCaptureSubtitle => '透過無障礙與動帳通知雙通道識別消費，切回應用自動刷新權限狀態。';
+
+  @override
+  String get autoCaptureRefresh => '重新整理';
+
+  @override
+  String get autoCaptureRestrictedTitle => 'Android 13+ 受限制設定提示';
+
+  @override
+  String get autoCaptureRestrictedDesc =>
+      '若側載安裝後無法開啟無障礙或通知讀取，請前往「系統設定 → 應用程式資訊 → 右上角三點 → 允許受限制的設定」。';
+
+  @override
+  String get autoCaptureOpenAppInfo => '開啟應用程式資訊';
+
+  @override
+  String get autoCaptureSectionPermissions => '系統權限狀態';
+
+  @override
+  String get autoCapturePermAccessibility => '無障礙服務';
+
+  @override
+  String get autoCapturePermAccessibilityDesc => '識別微信、支付寶、雲閃付、美團、京東支付成功頁金額';
+
+  @override
+  String get autoCapturePermNotification => '通知讀取權限';
+
+  @override
+  String get autoCapturePermNotificationDesc => '擷取免密支付、自動扣款與銀行動帳通知';
+
+  @override
+  String get autoCapturePermOverlay => '懸浮窗權限';
+
+  @override
+  String get autoCapturePermOverlayDesc => '消費後在螢幕頂部彈出極簡確認卡片';
+
+  @override
+  String get autoCapturePermBattery => '忽略電池最佳化';
+
+  @override
+  String get autoCapturePermBatteryDesc => '防止鎖螢幕或背景清理導致監聽中斷';
+
+  @override
+  String get autoCaptureStatusEnabled => '已開啟';
+
+  @override
+  String get autoCaptureStatusDisabled => '未開啟';
+
+  @override
+  String get autoCaptureStatusExempt => '已豁免';
+
+  @override
+  String get autoCaptureStatusNotExempt => '未豁免';
+
+  @override
+  String get autoCaptureSectionControls => '擷取與互動';
+
+  @override
+  String get autoCaptureMasterTitle => '啟用自動記帳';
+
+  @override
+  String get autoCaptureMasterDesc => '開啟後自動監聽支付結果並彈出懸浮窗';
+
+  @override
+  String get autoCaptureAutoConfirmTitle => '3.5 秒自動確認';
+
+  @override
+  String get autoCaptureAutoConfirmDesc => '開啟後倒數結束自動入帳；關閉則等待手動確認';
+
+  @override
+  String get autoCaptureSectionApps => '監控應用與動帳來源';
+
+  @override
+  String get autoCaptureAppWechat => '微信';
+
+  @override
+  String get autoCaptureAppWechatDesc => '微信支付結果頁與微信支付通知';
+
+  @override
+  String get autoCaptureAppAlipay => '支付寶';
+
+  @override
+  String get autoCaptureAppAlipayDesc => '支付成功頁、花唄與免密扣款通知';
+
+  @override
+  String get autoCaptureAppUnionPay => '雲閃付';
+
+  @override
+  String get autoCaptureAppUnionPayDesc => '雲閃付支付結果與銀聯通知';
+
+  @override
+  String get autoCaptureAppMeituan => '美團';
+
+  @override
+  String get autoCaptureAppMeituanDesc => '美團支付成功頁與帳單通知';
+
+  @override
+  String get autoCaptureAppJd => '京東';
+
+  @override
+  String get autoCaptureAppJdDesc => '京東支付成功頁與白條通知';
+
+  @override
+  String get autoCaptureAppBanks => '銀行與簡訊動帳';
+
+  @override
+  String get autoCaptureAppBanksDesc => '各銀行 App 與簡訊動帳提醒';
+
+  @override
+  String get autoCaptureSectionTest => '端到端聯調';
+
+  @override
+  String get autoCaptureTestTitle => '模擬消費驗證閉環';
+
+  @override
+  String get autoCaptureTestDesc =>
+      '模擬發送一筆「瑞幸咖啡 ¥18.50」支付事件，依序走通解析、懸浮窗確認與帳本入庫。';
+
+  @override
+  String get autoCaptureSimulateButton => '模擬測試懸浮窗';
+
+  @override
+  String get autoCaptureSimulateAutoToast => '已彈出測試懸浮窗，3.5 秒後自動入帳';
+
+  @override
+  String get autoCaptureSimulateManualToast => '已彈出測試懸浮窗，請點擊確認記帳';
+
+  @override
+  String get autoCaptureOverlayRequiredToast => '請先開啟懸浮窗權限後再測試';
+
+  @override
+  String get autoCaptureLoadError => '自動記帳狀態載入失敗';
 }

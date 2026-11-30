@@ -10742,4 +10742,164 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get accountsEmptyAction => 'Add your first account';
+
+  @override
+  String get autoCaptureEntryTitle => 'Auto Capture (Native)';
+
+  @override
+  String get autoCaptureEntryDesc =>
+      'Monitor payment screens & bank notifications with a floating confirmation card';
+
+  @override
+  String get autoCaptureTitle => 'Auto Capture';
+
+  @override
+  String get autoCaptureSubtitle =>
+      'Detect payments via Accessibility & Notification Listener. Status refreshes automatically when returning to the app.';
+
+  @override
+  String get autoCaptureRefresh => 'Refresh';
+
+  @override
+  String get autoCaptureRestrictedTitle => 'Android 13+ Restricted Settings';
+
+  @override
+  String get autoCaptureRestrictedDesc =>
+      'If sideloaded, open System Settings -> App info -> top-right menu -> Allow restricted settings before enabling Accessibility or Notification access.';
+
+  @override
+  String get autoCaptureOpenAppInfo => 'Open App Info';
+
+  @override
+  String get autoCaptureSectionPermissions => 'System Permissions';
+
+  @override
+  String get autoCapturePermAccessibility => 'Accessibility Service';
+
+  @override
+  String get autoCapturePermAccessibilityDesc =>
+      'Read payment success screens in WeChat, Alipay, UnionPay, Meituan & JD';
+
+  @override
+  String get autoCapturePermNotification => 'Notification Access';
+
+  @override
+  String get autoCapturePermNotificationDesc =>
+      'Capture password-free payments, auto-debits & bank alerts';
+
+  @override
+  String get autoCapturePermOverlay => 'Display Over Other Apps';
+
+  @override
+  String get autoCapturePermOverlayDesc =>
+      'Show the compact floating confirmation card after payment';
+
+  @override
+  String get autoCapturePermBattery => 'Ignore Battery Optimization';
+
+  @override
+  String get autoCapturePermBatteryDesc =>
+      'Prevent the system from killing background listeners';
+
+  @override
+  String get autoCaptureStatusEnabled => 'Enabled';
+
+  @override
+  String get autoCaptureStatusDisabled => 'Not Enabled';
+
+  @override
+  String get autoCaptureStatusExempt => 'Exempted';
+
+  @override
+  String get autoCaptureStatusNotExempt => 'Not Exempted';
+
+  @override
+  String get autoCaptureSectionControls => 'Capture & Overlay';
+
+  @override
+  String get autoCaptureMasterTitle => 'Enable Auto Capture';
+
+  @override
+  String get autoCaptureMasterDesc =>
+      'Listen to payment results and show the floating card when active';
+
+  @override
+  String get autoCaptureAutoConfirmTitle => '3.5s Auto Confirm';
+
+  @override
+  String get autoCaptureAutoConfirmDesc =>
+      'Save automatically after countdown; turn off to require manual confirmation';
+
+  @override
+  String get autoCaptureSectionApps => 'Monitored Apps & Sources';
+
+  @override
+  String get autoCaptureAppWechat => 'WeChat';
+
+  @override
+  String get autoCaptureAppWechatDesc =>
+      'WeChat Pay result screens & payment notifications';
+
+  @override
+  String get autoCaptureAppAlipay => 'Alipay';
+
+  @override
+  String get autoCaptureAppAlipayDesc =>
+      'Alipay payment screens, Huabei & auto-debit notices';
+
+  @override
+  String get autoCaptureAppUnionPay => 'UnionPay';
+
+  @override
+  String get autoCaptureAppUnionPayDesc =>
+      'UnionPay payment screens & card notifications';
+
+  @override
+  String get autoCaptureAppMeituan => 'Meituan';
+
+  @override
+  String get autoCaptureAppMeituanDesc =>
+      'Meituan payment success screens & notifications';
+
+  @override
+  String get autoCaptureAppJd => 'JD.com';
+
+  @override
+  String get autoCaptureAppJdDesc =>
+      'JD Pay result screens & Baitiao notifications';
+
+  @override
+  String get autoCaptureAppBanks => 'Bank & SMS Alerts';
+
+  @override
+  String get autoCaptureAppBanksDesc =>
+      'Bank app & SMS transaction notifications';
+
+  @override
+  String get autoCaptureSectionTest => 'End-to-End Test';
+
+  @override
+  String get autoCaptureTestTitle => 'Simulate Payment Event';
+
+  @override
+  String get autoCaptureTestDesc =>
+      'Simulates a \"Luckin Coffee ¥18.50\" payment through parsing, floating overlay, and ledger persistence.';
+
+  @override
+  String get autoCaptureSimulateButton => 'Simulate Test Overlay';
+
+  @override
+  String get autoCaptureSimulateAutoToast =>
+      'Test overlay shown — auto-confirming in 3.5s';
+
+  @override
+  String get autoCaptureSimulateManualToast =>
+      'Test overlay shown — tap Confirm to record';
+
+  @override
+  String get autoCaptureOverlayRequiredToast =>
+      'Please enable \"Display Over Other Apps\" permission first';
+
+  @override
+  String get autoCaptureLoadError => 'Failed to load auto capture status';
 }
