@@ -20,6 +20,15 @@ class OverlayHelperUnitTest {
             "+¥100.00",
             OverlayPresentationHelper.formatSignedAmount(ParsedTransaction.TYPE_INCOME, -100.0),
         )
+        assertEquals(
+            "¥500.00",
+            OverlayPresentationHelper.formatSignedAmount(ParsedTransaction.TYPE_TRANSFER, 500.0),
+        )
+        assertEquals("⇄", OverlayPresentationHelper.categoryBadgeSymbol("转账", ParsedTransaction.TYPE_TRANSFER))
+        assertEquals("+标签", OverlayPresentationHelper.formatTagChipLabel(emptyList(), "+标签"))
+        assertEquals("#瑞幸", OverlayPresentationHelper.formatTagChipLabel(listOf("瑞幸"), "+标签"))
+        assertEquals("#瑞幸 #外卖", OverlayPresentationHelper.formatTagChipLabel(listOf("瑞幸", "外卖"), "+标签"))
+        assertEquals("#瑞幸 +2", OverlayPresentationHelper.formatTagChipLabel(listOf("瑞幸", "外卖", "工作"), "+标签"))
     }
 
     @Test
@@ -101,5 +110,22 @@ class OverlayHelperUnitTest {
         assertEquals("淘宝退款", customTx.merchant)
         assertEquals("退款", customTx.categoryHint)
         assertEquals("支付宝", customTx.accountHint)
+
+        val transferTx = AutoCaptureManager.parseTestOverlayArgs(
+            mapOf(
+                "type" to "transfer",
+                "amount" to 500.0,
+                "merchant" to "零钱提现",
+                "accountName" to "微信",
+                "toAccountName" to "招商银行(6688)",
+                "tags" to listOf("周转", "提现"),
+            ),
+        )
+        assertEquals(ParsedTransaction.TYPE_TRANSFER, transferTx.type)
+        assertEquals(500.0, transferTx.amount, 0.001)
+        assertEquals("转账", transferTx.categoryHint)
+        assertEquals("微信", transferTx.accountHint)
+        assertEquals("招商银行(6688)", transferTx.toAccountHint)
+        assertEquals(listOf("周转", "提现"), transferTx.tags)
     }
 }
