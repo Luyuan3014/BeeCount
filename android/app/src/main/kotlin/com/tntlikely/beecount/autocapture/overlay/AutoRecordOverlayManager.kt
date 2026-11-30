@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -38,6 +39,7 @@ import com.tntlikely.beecount.autocapture.AutoCaptureSettings
 import com.tntlikely.beecount.autocapture.capture.CaptureEventBus
 import com.tntlikely.beecount.autocapture.capture.SlidingWindowCaptureBus
 import com.tntlikely.beecount.autocapture.parser.ParsedTransaction
+import com.tntlikely.beecount.autocapture.storage.NativeSqliteFallbackWriter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
@@ -135,6 +137,93 @@ internal class RealWindowManagerHost(context: Context) : OverlayWindowHost {
 }
 
 internal object OverlayPresentationHelper {
+    private data class LocalizedTriplet(
+        val zhHans: String,
+        val zhHant: String,
+        val en: String,
+        val extraAliases: List<String> = emptyList(),
+    ) {
+        fun forLocale(locale: Locale): String = when {
+            locale.language != "zh" -> en
+            isTraditionalChinese(locale) -> zhHant
+            else -> zhHans
+        }
+
+        fun matches(value: String): Boolean {
+            val clean = value.trim()
+            if (clean.isEmpty()) return false
+            return clean.equals(zhHans, ignoreCase = true) ||
+                clean.equals(zhHant, ignoreCase = true) ||
+                clean.equals(en, ignoreCase = true) ||
+                extraAliases.any { clean.equals(it, ignoreCase = true) }
+        }
+
+        fun allTermsLower(): Set<String> = buildSet {
+            add(zhHans.lowercase(Locale.ROOT))
+            add(zhHant.lowercase(Locale.ROOT))
+            add(en.lowercase(Locale.ROOT))
+            extraAliases.forEach { add(it.lowercase(Locale.ROOT)) }
+        }
+    }
+
+    private val CATEGORY_TRANSLATIONS = listOf(
+        LocalizedTriplet("餐饮", "餐飲", "Dining", listOf("food", "restaurant")),
+        LocalizedTriplet("交通", "交通", "Transport"),
+        LocalizedTriplet("购物", "購物", "Shopping"),
+        LocalizedTriplet("日用", "日用", "Daily Goods", listOf("日用品", "daily")),
+        LocalizedTriplet("娱乐", "娛樂", "Entertainment"),
+        LocalizedTriplet("医疗", "醫療", "Medical"),
+        LocalizedTriplet("通讯", "通訊", "Communication"),
+        LocalizedTriplet("住房", "住房", "Housing"),
+        LocalizedTriplet("服饰", "服飾", "Clothing", listOf("服装", "服裝")),
+        LocalizedTriplet("美容", "美容", "Beauty"),
+        LocalizedTriplet("数码", "數碼", "Digital"),
+        LocalizedTriplet("教育", "教育", "Education"),
+        LocalizedTriplet("运动", "運動", "Sports"),
+        LocalizedTriplet("快递", "快遞", "Express"),
+        LocalizedTriplet("其他", "其他", "Other", listOf("其它", "others", "misc")),
+        LocalizedTriplet("退款", "退款", "Refund"),
+        LocalizedTriplet("收红包", "收紅包", "Receive Red Packet", listOf("红包", "紅包")),
+        LocalizedTriplet("工资", "工資", "Salary"),
+        LocalizedTriplet("报销", "報銷", "Reimbursement"),
+        LocalizedTriplet("理财", "理財", "Investment"),
+        LocalizedTriplet("转账", "轉帳", "Transfer"),
+    )
+
+    private val ACCOUNT_TRANSLATIONS = listOf(
+        LocalizedTriplet("微信", "微信", "WeChat", listOf("微信支付", "微信零钱", "微信錢包")),
+        LocalizedTriplet("支付宝", "支付寶", "Alipay", listOf("支付宝余额", "支付寶餘額")),
+        LocalizedTriplet("花呗", "花唄", "Huabei"),
+        LocalizedTriplet("银行卡", "銀行卡", "Bank Card"),
+        LocalizedTriplet("现金", "現金", "Cash"),
+        LocalizedTriplet("云闪付", "雲閃付", "UnionPay"),
+        LocalizedTriplet("信用卡", "信用卡", "Credit Card"),
+        LocalizedTriplet("储蓄卡", "儲蓄卡", "Debit Card", listOf("借记卡", "借記卡")),
+        LocalizedTriplet("美团", "美團", "Meituan"),
+        LocalizedTriplet("京东", "京東", "JD"),
+        LocalizedTriplet("白条", "白條", "Baitiao", listOf("京东白条", "京東白條")),
+    )
+
+    private val TAG_TRANSLATIONS = listOf(
+        LocalizedTriplet("日常", "日常", "Daily"),
+        LocalizedTriplet("外卖", "外賣", "Delivery"),
+        LocalizedTriplet("网购", "網購", "Online Shopping"),
+        LocalizedTriplet("出差", "出差", "Business Trip"),
+        LocalizedTriplet("报销", "報銷", "Reimbursement"),
+        LocalizedTriplet("瑞幸", "瑞幸", "Luckin"),
+        LocalizedTriplet("星巴克", "星巴克", "Starbucks"),
+        LocalizedTriplet("麦当劳", "麥當勞", "McDonald's"),
+        LocalizedTriplet("肯德基", "肯德基", "KFC"),
+        LocalizedTriplet("美团", "美團", "Meituan"),
+        LocalizedTriplet("饿了么", "餓了麼", "Ele.me"),
+        LocalizedTriplet("淘宝", "淘寶", "Taobao"),
+        LocalizedTriplet("京东", "京東", "JD"),
+        LocalizedTriplet("拼多多", "拼多多", "Pinduoduo"),
+        LocalizedTriplet("旅游", "旅遊", "Travel"),
+        LocalizedTriplet("已退款", "已退款", "Refunded"),
+        LocalizedTriplet("自动扣款", "自動扣款", "Auto-Debit"),
+    )
+
     val DEFAULT_EXPENSE_CATEGORIES = listOf(
         "餐饮", "交通", "购物", "日用", "娱乐", "医疗", "通讯",
         "住房", "服饰", "美容", "数码", "教育", "运动", "快递", "其他",
@@ -148,6 +237,134 @@ internal object OverlayPresentationHelper {
     val DEFAULT_TAGS = listOf(
         "日常", "外卖", "网购", "出差", "报销",
     )
+
+    fun defaultExpenseCategories(locale: Locale): List<String> = when {
+        locale.language != "zh" -> listOf(
+            "Dining", "Transport", "Shopping", "Daily Goods", "Entertainment",
+            "Medical", "Communication", "Housing", "Clothing", "Beauty",
+            "Digital", "Education", "Sports", "Express", "Other",
+        )
+        isTraditionalChinese(locale) -> listOf(
+            "餐飲", "交通", "購物", "日用", "娛樂", "醫療", "通訊",
+            "住房", "服飾", "美容", "數碼", "教育", "運動", "快遞", "其他",
+        )
+        else -> DEFAULT_EXPENSE_CATEGORIES
+    }
+
+    fun defaultIncomeCategories(locale: Locale): List<String> = when {
+        locale.language != "zh" -> listOf(
+            "Refund", "Receive Red Packet", "Salary", "Reimbursement", "Investment", "Other",
+        )
+        isTraditionalChinese(locale) -> listOf(
+            "退款", "收紅包", "工資", "報銷", "理財", "其他",
+        )
+        else -> DEFAULT_INCOME_CATEGORIES
+    }
+
+    fun defaultAccounts(locale: Locale): List<String> = when {
+        locale.language != "zh" -> listOf(
+            "WeChat", "Alipay", "Huabei", "Bank Card", "Cash",
+        )
+        isTraditionalChinese(locale) -> listOf(
+            "微信", "支付寶", "花唄", "銀行卡", "現金",
+        )
+        else -> DEFAULT_ACCOUNTS
+    }
+
+    fun defaultTags(locale: Locale): List<String> = when {
+        locale.language != "zh" -> listOf(
+            "Daily", "Delivery", "Online Shopping", "Business Trip", "Reimbursement",
+        )
+        isTraditionalChinese(locale) -> listOf(
+            "日常", "外賣", "網購", "出差", "報銷",
+        )
+        else -> DEFAULT_TAGS
+    }
+
+    fun isTraditionalChinese(locale: Locale): Boolean {
+        if (locale.language != "zh") return false
+        val script = locale.script
+        if (script.equals("Hant", ignoreCase = true)) return true
+        if (script.equals("Hans", ignoreCase = true)) return false
+        return locale.country.uppercase(Locale.ROOT) in setOf("TW", "HK", "MO")
+    }
+
+    fun resolveOverlayLocale(
+        selectedLanguage: String?,
+        selectedCountry: String?,
+        systemLocales: List<Locale>,
+    ): Locale {
+        val lang = selectedLanguage?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val country = selectedCountry?.trim()?.uppercase(Locale.ROOT).orEmpty()
+        if (lang.isNotEmpty()) {
+            return when (lang) {
+                "zh" -> if (country in setOf("TW", "HK", "MO")) Locale("zh", "TW") else Locale.SIMPLIFIED_CHINESE
+                else -> Locale.ENGLISH
+            }
+        }
+        val primary = systemLocales.firstOrNull() ?: Locale.getDefault()
+        return if (primary.language == "zh") {
+            if (isTraditionalChinese(primary)) Locale("zh", "TW") else Locale.SIMPLIFIED_CHINESE
+        } else {
+            Locale.ENGLISH
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun resolveAppOverlayLocale(context: Context): Locale {
+        val prefs = context.getSharedPreferences(
+            NativeSqliteFallbackWriter.FLUTTER_PREFS_NAME,
+            Context.MODE_PRIVATE,
+        )
+        val selectedLang = prefs.getString("flutter.selected_language", null)
+        val selectedCountry = prefs.getString("flutter.selected_language_country", null)
+        val config = context.resources.configuration
+        val systemLocales = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val list = config.locales
+            List(list.size()) { idx -> list[idx] }
+        } else {
+            listOf(config.locale ?: Locale.getDefault())
+        }
+        return resolveOverlayLocale(selectedLang, selectedCountry, systemLocales)
+    }
+
+    fun categorySynonyms(hint: String): Set<String> {
+        val clean = hint.trim()
+        if (clean.isEmpty()) return emptySet()
+        return CATEGORY_TRANSLATIONS.firstOrNull { it.matches(clean) }?.allTermsLower().orEmpty()
+    }
+
+    fun isTransferCategory(value: String): Boolean {
+        val clean = value.trim()
+        return clean.equals(ParsedTransaction.TRANSFER_CATEGORY, ignoreCase = true) ||
+            clean.equals("轉帳", ignoreCase = true) ||
+            clean.equals("Transfer", ignoreCase = true)
+    }
+
+    fun localizeCategory(raw: String, cached: List<String>, locale: Locale): String =
+        localizeValue(raw, cached, CATEGORY_TRANSLATIONS, locale)
+
+    fun localizeAccount(raw: String, cached: List<String>, locale: Locale): String =
+        localizeValue(raw, cached, ACCOUNT_TRANSLATIONS, locale)
+
+    fun localizeTags(tags: List<String>, cached: List<String>, locale: Locale): List<String> =
+        tags.mapNotNull { raw ->
+            localizeValue(raw, cached, TAG_TRANSLATIONS, locale).takeIf { it.isNotBlank() }
+        }.distinct()
+
+    private fun localizeValue(
+        raw: String,
+        cached: List<String>,
+        table: List<LocalizedTriplet>,
+        locale: Locale,
+    ): String {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return ""
+        cached.firstOrNull { it.equals(clean, ignoreCase = true) }?.let { return it }
+        val entry = table.firstOrNull { it.matches(clean) } ?: return clean
+        cached.firstOrNull { entry.matches(it) }?.let { return it }
+        return entry.forLocale(locale)
+    }
 
     fun formatSignedAmount(type: String, amount: Double): String {
         val safeAmount = abs(amount)
@@ -168,28 +385,44 @@ internal object OverlayPresentationHelper {
         }
     }
 
-    fun categoryBadgeSymbol(category: String, type: String = ParsedTransaction.TYPE_EXPENSE): String = when {
-        type == ParsedTransaction.TYPE_TRANSFER -> "⇄"
-        category.contains("餐") || category.contains("咖啡") || category.contains("饮") -> "☕"
-        category.contains("交通") || category.contains("打车") || category.contains("出行") -> "🚕"
-        category.contains("购物") -> "🛍"
-        category.contains("日用") -> "🧻"
-        category.contains("娱乐") -> "🎬"
-        category.contains("医疗") -> "💊"
-        category.contains("通讯") -> "📱"
-        category.contains("住房") -> "🏠"
-        category.contains("服饰") -> "👕"
-        category.contains("美容") -> "✨"
-        category.contains("数码") -> "🎧"
-        category.contains("教育") -> "📚"
-        category.contains("运动") -> "🏃"
-        category.contains("快递") -> "📦"
-        category.contains("退款") -> "↩"
-        category.contains("红包") -> "🧧"
-        category.contains("工资") -> "💼"
-        category.contains("报销") -> "🧾"
-        category.contains("理财") -> "📈"
-        else -> "🐝"
+    fun categoryBadgeSymbol(category: String, type: String = ParsedTransaction.TYPE_EXPENSE): String {
+        val lower = category.lowercase(Locale.ROOT)
+        return when {
+            type == ParsedTransaction.TYPE_TRANSFER ||
+                lower.contains("转账") || lower.contains("轉帳") || lower.contains("transfer") -> "⇄"
+            lower.contains("餐") || lower.contains("咖啡") || lower.contains("饮") || lower.contains("飲") ||
+                lower.contains("dining") || lower.contains("food") || lower.contains("coffee") ||
+                lower.contains("beverage") || lower.contains("snack") -> "☕"
+            lower.contains("交通") || lower.contains("打车") || lower.contains("打車") ||
+                lower.contains("出行") || lower.contains("地铁") || lower.contains("地鐵") ||
+                lower.contains("transport") || lower.contains("taxi") || lower.contains("subway") -> "🚕"
+            lower.contains("购物") || lower.contains("購物") || lower.contains("shopping") -> "🛍"
+            lower.contains("日用") || lower.contains("daily") -> "🧻"
+            lower.contains("娱乐") || lower.contains("娛樂") || lower.contains("电影") ||
+                lower.contains("電影") || lower.contains("entertainment") || lower.contains("game") -> "🎬"
+            lower.contains("医疗") || lower.contains("醫療") || lower.contains("medical") ||
+                lower.contains("health") -> "💊"
+            lower.contains("通讯") || lower.contains("通訊") || lower.contains("communication") -> "📱"
+            lower.contains("住房") || lower.contains("housing") || lower.contains("home") ||
+                lower.contains("utilities") -> "🏠"
+            lower.contains("服饰") || lower.contains("服飾") || lower.contains("服装") ||
+                lower.contains("clothing") -> "👕"
+            lower.contains("美容") || lower.contains("beauty") -> "✨"
+            lower.contains("数码") || lower.contains("數碼") || lower.contains("digital") -> "🎧"
+            lower.contains("教育") || lower.contains("学习") || lower.contains("學習") ||
+                lower.contains("education") || lower.contains("learning") || lower.contains("book") -> "📚"
+            lower.contains("运动") || lower.contains("運動") || lower.contains("sports") -> "🏃"
+            lower.contains("快递") || lower.contains("快遞") || lower.contains("express") ||
+                lower.contains("delivery") -> "📦"
+            lower.contains("退款") || lower.contains("refund") -> "↩"
+            lower.contains("红包") || lower.contains("紅包") || lower.contains("red packet") -> "🧧"
+            lower.contains("工资") || lower.contains("工資") || lower.contains("salary") ||
+                lower.contains("bonus") -> "💼"
+            lower.contains("报销") || lower.contains("報銷") || lower.contains("reimburse") -> "🧾"
+            lower.contains("理财") || lower.contains("理財") || lower.contains("invest") ||
+                lower.contains("interest") || lower.contains("stock") -> "📈"
+            else -> "🐝"
+        }
     }
 
     fun mergeOptions(
@@ -357,6 +590,7 @@ private class SwipeDismissContainer(
     private val onTouchDown: () -> Unit,
     private val onSwipeMove: (dxPx: Float) -> Unit,
     private val onSwipeRelease: (dxPx: Float, velocityXPxPerSec: Float) -> Unit,
+    private val onBackPressed: () -> Boolean = { false },
 ) : FrameLayout(context) {
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -447,6 +681,16 @@ private class SwipeDismissContainer(
         rawCopy.recycle()
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK &&
+            event.action == KeyEvent.ACTION_UP &&
+            onBackPressed()
+        ) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun recycleTracker() {
         velocityTracker?.recycle()
         velocityTracker = null
@@ -488,7 +732,11 @@ class AutoRecordOverlayManager internal constructor(
     var onOpenFullEditor: ((ParsedTransaction) -> Unit)? = null
 
     internal var nightModeOverride: Boolean? = null
+    internal var localeOverride: Locale? = null
 
+    private var sessionContext: Context = appContext
+    private var sessionLocale: Locale = Locale.SIMPLIFIED_CHINESE
+    private var activeSessionIsTest: Boolean = false
     private var activeContainer: SwipeDismissContainer? = null
     private var activeParams: WindowManager.LayoutParams? = null
     private var activeCardWidthPx: Int = 0
@@ -535,12 +783,15 @@ class AutoRecordOverlayManager internal constructor(
     val isShowing: Boolean
         get() = activeContainer != null && state != OverlayState.IDLE
 
+    val isShowingTestOverlay: Boolean
+        get() = isShowing && activeSessionIsTest
+
     internal val activeViewForTesting: View?
         get() = activeContainer
 
     fun canDrawOverlays(): Boolean = windowHost.canDrawOverlays(appContext)
 
-    fun show(transaction: ParsedTransaction): Boolean {
+    fun show(transaction: ParsedTransaction, isTestOverlay: Boolean = false): Boolean {
         if (transaction.amount <= 0.0) {
             logOverlay("skipped reason=invalid_amount")
             return false
@@ -551,16 +802,34 @@ class AutoRecordOverlayManager internal constructor(
         }
 
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            return showOnMainThread(transaction)
+            return showOnMainThread(transaction, isTestOverlay)
         }
 
         mainHandler.removeCallbacksAndMessages(opToken)
         mainHandler.postAtTime(
-            { showOnMainThread(transaction) },
+            { showOnMainThread(transaction, isTestOverlay) },
             opToken,
             SystemClock.uptimeMillis(),
         )
         return true
+    }
+
+    fun dismissIfTest(reason: String = "test_context_closed") {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.postAtTime(
+                {
+                    if (activeSessionIsTest) {
+                        dismissInternal(reason, notifyDismiss = true)
+                    }
+                },
+                opToken,
+                SystemClock.uptimeMillis(),
+            )
+            return
+        }
+        if (activeSessionIsTest) {
+            dismissInternal(reason, notifyDismiss = true)
+        }
     }
 
     fun pauseCountdown(reason: String = "user_touch") {
@@ -601,7 +870,10 @@ class AutoRecordOverlayManager internal constructor(
         mainHandler.post { dismissInternal(reason = "destroy", notifyDismiss = false) }
     }
 
-    private fun showOnMainThread(transaction: ParsedTransaction): Boolean {
+    private fun showOnMainThread(
+        transaction: ParsedTransaction,
+        isTestOverlay: Boolean = false,
+    ): Boolean {
         if (!windowHost.canDrawOverlays(appContext)) {
             logOverlay("skipped reason=missing_overlay_permission")
             return false
@@ -612,9 +884,14 @@ class AutoRecordOverlayManager internal constructor(
             safeDetachActiveView()
         }
 
+        sessionLocale = localeOverride ?: OverlayPresentationHelper.resolveAppOverlayLocale(appContext)
+        sessionContext = createLocalizedContext(appContext, sessionLocale)
+        val localizedTransaction = localizeTransactionForOverlay(transaction)
+
         activeSessionId += 1L
         val sessionId = activeSessionId
-        currentTransaction = transaction
+        activeSessionIsTest = isTestOverlay
+        currentTransaction = localizedTransaction
         activePickerMode = PickerMode.NONE
         isInlineEditorOpen = false
 
@@ -628,7 +905,7 @@ class AutoRecordOverlayManager internal constructor(
         val topOffset = windowHost.getTopSafeInsetPx(appContext) + dp(10)
 
         val container = SwipeDismissContainer(
-            context = appContext,
+            context = sessionContext,
             shouldIgnoreSwipeAt = { rawX, rawY ->
                 isTouchInsideView(pickerScroll, rawX, rawY) ||
                     isTouchInsideView(chipsScroll, rawX, rawY) ||
@@ -637,9 +914,22 @@ class AutoRecordOverlayManager internal constructor(
             onTouchDown = { pauseCountdown("touch_card") },
             onSwipeMove = { dx -> handleSwipeMove(dx) },
             onSwipeRelease = { dx, velocityX -> handleSwipeRelease(dx, velocityX, sessionId) },
+            onBackPressed = {
+                if (sessionId != activeSessionId || state == OverlayState.DISMISSING) {
+                    false
+                } else if (isInlineEditorOpen) {
+                    closeInlineEditor()
+                    true
+                } else if (activeSessionIsTest) {
+                    dismissInternal("back_pressed", notifyDismiss = true)
+                    true
+                } else {
+                    false
+                }
+            },
         )
 
-        val inflated = LayoutInflater.from(appContext).inflate(
+        val inflated = LayoutInflater.from(sessionContext).inflate(
             R.layout.overlay_auto_record,
             container,
             false,
@@ -654,7 +944,7 @@ class AutoRecordOverlayManager internal constructor(
 
         bindViews(inflated)
         applyPalette(palette)
-        bindTransactionViews(transaction)
+        bindTransactionViews(localizedTransaction)
         wireClickListeners(sessionId)
 
         val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -695,6 +985,7 @@ class AutoRecordOverlayManager internal constructor(
             clearBoundViews()
             state = OverlayState.IDLE
             currentTransaction = null
+            activeSessionIsTest = false
             logOverlay("add_failed error=${t.javaClass.simpleName}")
             return false
         }
@@ -845,14 +1136,14 @@ class AutoRecordOverlayManager internal constructor(
 
     private fun bindTransactionViews(transaction: ParsedTransaction) {
         val isTransfer = transaction.type == ParsedTransaction.TYPE_TRANSFER
-        val category = transaction.categoryHint.ifBlank { ParsedTransaction.DEFAULT_CATEGORY }
-        val account = transaction.accountHint.ifBlank { DEFAULT_ACCOUNT_LABEL }
+        val category = transaction.categoryHint.ifBlank { defaultCategoryLabel() }
+        val account = transaction.accountHint.ifBlank { defaultAccountLabel() }
         val toAccount = transaction.toAccountHint.ifBlank {
-            appContext.getString(R.string.auto_capture_overlay_to_account_unset)
+            sessionContext.getString(R.string.auto_capture_overlay_to_account_unset)
         }
         val merchant = transaction.note.ifBlank { transaction.merchant }.ifBlank {
             if (isTransfer) {
-                appContext.getString(R.string.auto_capture_overlay_type_transfer)
+                sessionContext.getString(R.string.auto_capture_overlay_type_transfer)
             } else {
                 category
             }
@@ -867,17 +1158,17 @@ class AutoRecordOverlayManager internal constructor(
             text = "$category ▾"
         }
         accountChip?.text = if (isTransfer) {
-            appContext.getString(R.string.auto_capture_overlay_from_prefix, account) + " ▾"
+            sessionContext.getString(R.string.auto_capture_overlay_from_prefix, account) + " ▾"
         } else {
             "$account ▾"
         }
         toAccountChip?.apply {
             visibility = if (isTransfer) View.VISIBLE else View.GONE
-            text = appContext.getString(R.string.auto_capture_overlay_to_prefix, toAccount) + " ▾"
+            text = sessionContext.getString(R.string.auto_capture_overlay_to_prefix, toAccount) + " ▾"
         }
         tagChip?.text = OverlayPresentationHelper.formatTagChipLabel(
             transaction.tags,
-            appContext.getString(R.string.auto_capture_overlay_tag_add),
+            sessionContext.getString(R.string.auto_capture_overlay_tag_add),
         )
         amountView?.apply {
             text = OverlayPresentationHelper.formatSignedAmount(transaction.type, transaction.amount)
@@ -935,13 +1226,16 @@ class AutoRecordOverlayManager internal constructor(
             if (isInlineEditorOpen) closeInlineEditor() else openInlineEditor(focusAmount = true)
         }
         cancelEditBtn?.setOnClickListener {
-            if (sessionId == activeSessionId) closeInlineEditor()
+            if (sessionId == activeSessionId && state != OverlayState.DISMISSING) closeInlineEditor()
         }
         applyEditBtn?.setOnClickListener {
-            if (sessionId == activeSessionId) applyInlineEditAndClose()
+            if (sessionId == activeSessionId && state != OverlayState.DISMISSING) applyInlineEditAndClose()
         }
         editNoteInput?.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE && sessionId == activeSessionId) {
+            if (actionId == EditorInfo.IME_ACTION_DONE &&
+                sessionId == activeSessionId &&
+                state != OverlayState.DISMISSING
+            ) {
                 applyInlineEditAndClose()
                 true
             } else {
@@ -949,17 +1243,19 @@ class AutoRecordOverlayManager internal constructor(
             }
         }
         fullEditorBtn?.setOnClickListener {
-            if (sessionId != activeSessionId) return@setOnClickListener
+            if (sessionId != activeSessionId || state == OverlayState.DISMISSING) return@setOnClickListener
             if (isInlineEditorOpen && !applyInlineEditAndClose()) return@setOnClickListener
             openFullEditorInternal()
         }
         discardBtn?.setOnClickListener {
-            if (sessionId == activeSessionId) dismissInternal(reason = "manual_discard", notifyDismiss = true)
+            if (sessionId == activeSessionId && state != OverlayState.DISMISSING) {
+                dismissInternal(reason = "manual_discard", notifyDismiss = true)
+            }
         }
         confirmBtn?.setOnClickListener {
-            if (sessionId != activeSessionId) return@setOnClickListener
+            if (sessionId != activeSessionId || state == OverlayState.DISMISSING) return@setOnClickListener
             if (isInlineEditorOpen && !applyInlineEditAndClose()) return@setOnClickListener
-            confirmInternal(auto = false)
+            confirmInternal(mode = "manual")
         }
     }
 
@@ -1068,7 +1364,7 @@ class AutoRecordOverlayManager internal constructor(
         manualActions?.visibility = if (isCountdown) View.GONE else View.VISIBLE
 
         if (!isCountdown) {
-            statusHintView?.text = appContext.getString(R.string.auto_capture_overlay_manual_short)
+            statusHintView?.text = sessionContext.getString(R.string.auto_capture_overlay_manual_short)
         }
         renderPickerStrip()
     }
@@ -1091,9 +1387,9 @@ class AutoRecordOverlayManager internal constructor(
         when (activePickerMode) {
             PickerMode.TYPE -> {
                 val typeOptions = listOf(
-                    ParsedTransaction.TYPE_EXPENSE to appContext.getString(R.string.auto_capture_overlay_type_expense),
-                    ParsedTransaction.TYPE_INCOME to appContext.getString(R.string.auto_capture_overlay_type_income),
-                    ParsedTransaction.TYPE_TRANSFER to appContext.getString(R.string.auto_capture_overlay_type_transfer),
+                    ParsedTransaction.TYPE_EXPENSE to sessionContext.getString(R.string.auto_capture_overlay_type_expense),
+                    ParsedTransaction.TYPE_INCOME to sessionContext.getString(R.string.auto_capture_overlay_type_income),
+                    ParsedTransaction.TYPE_TRANSFER to sessionContext.getString(R.string.auto_capture_overlay_type_transfer),
                 )
                 typeOptions.forEachIndexed { index, (wireType, label) ->
                     addPickerPill(container, label, wireType == tx.type, if (index > 0) dp(6) else 0) {
@@ -1103,7 +1399,7 @@ class AutoRecordOverlayManager internal constructor(
             }
             PickerMode.CATEGORY -> {
                 val options = loadCategoryOptions(tx)
-                val activeVal = tx.categoryHint.ifBlank { ParsedTransaction.DEFAULT_CATEGORY }
+                val activeVal = tx.categoryHint.ifBlank { defaultCategoryLabel() }
                 options.forEachIndexed { index, option ->
                     addPickerPill(container, option, option == activeVal, if (index > 0) dp(6) else 0) {
                         applyPickerSelection(option)
@@ -1112,7 +1408,7 @@ class AutoRecordOverlayManager internal constructor(
             }
             PickerMode.ACCOUNT -> {
                 val options = loadAccountOptions(tx.accountHint)
-                val activeVal = tx.accountHint.ifBlank { DEFAULT_ACCOUNT_LABEL }
+                val activeVal = tx.accountHint.ifBlank { defaultAccountLabel() }
                 options.forEachIndexed { index, option ->
                     addPickerPill(container, option, option == activeVal, if (index > 0) dp(6) else 0) {
                         applyPickerSelection(option)
@@ -1140,7 +1436,7 @@ class AutoRecordOverlayManager internal constructor(
                 }
                 addPickerPill(
                     container,
-                    appContext.getString(R.string.auto_capture_overlay_tag_done),
+                    sessionContext.getString(R.string.auto_capture_overlay_tag_done),
                     true,
                     if (options.isNotEmpty()) dp(6) else 0,
                 ) {
@@ -1167,7 +1463,7 @@ class AutoRecordOverlayManager internal constructor(
         marginStart: Int,
         onClick: () -> Unit,
     ) {
-        val chip = TextView(appContext).apply {
+        val chip = TextView(sessionContext).apply {
             text = label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(dp(11), dp(5), dp(11), dp(5))
@@ -1197,7 +1493,7 @@ class AutoRecordOverlayManager internal constructor(
             }
             current.copy(
                 type = ParsedTransaction.TYPE_TRANSFER,
-                categoryHint = ParsedTransaction.TRANSFER_CATEGORY,
+                categoryHint = transferCategoryLabel(),
                 toAccountHint = nextTo,
             )
         } else {
@@ -1283,14 +1579,14 @@ class AutoRecordOverlayManager internal constructor(
                 if (tenths != lastTenths) {
                     lastTenths = tenths
                     val secLabel = String.format(Locale.US, "%.1fs", tenths / 10f)
-                    statusHintView?.text = appContext.getString(
+                    statusHintView?.text = sessionContext.getString(
                         R.string.auto_capture_overlay_countdown_fmt,
                         secLabel,
                     )
                 }
 
                 if (remainingMs <= 0L) {
-                    confirmInternal(auto = true)
+                    confirmInternal(mode = "auto")
                     return
                 }
 
@@ -1333,7 +1629,11 @@ class AutoRecordOverlayManager internal constructor(
         )
 
         if (dismiss) {
+            if (isInlineEditorOpen) {
+                applyInlineEditQuietly()
+            }
             state = OverlayState.DISMISSING
+            hideKeyboardAndClearFocus()
             val direction = if (dxPx != 0f) {
                 if (dxPx > 0f) 1 else -1
             } else if (velocityXPxPerSec >= 0f) {
@@ -1344,7 +1644,7 @@ class AutoRecordOverlayManager internal constructor(
             val targetX = direction * (width + dp(48)).toFloat()
             animateWindowX(container, params, dxPx, targetX, durationMs = 160L) {
                 if (sessionId == activeSessionId) {
-                    dismissInternal(reason = "swipe_dismiss", notifyDismiss = true)
+                    confirmInternal(mode = "swipe", allowWhenDismissing = true)
                 }
             }
         } else {
@@ -1396,8 +1696,21 @@ class AutoRecordOverlayManager internal constructor(
         animator.start()
     }
 
-    private fun confirmInternal(auto: Boolean) {
-        if (state == OverlayState.DISMISSING || state == OverlayState.IDLE) return
+    private fun applyInlineEditQuietly() {
+        val current = currentTransaction ?: return
+        val rawAmount = editAmountInput?.text?.toString()?.trim().orEmpty()
+        val parsedAmount = rawAmount.toDoubleOrNull()
+        val rawNote = editNoteInput?.text?.toString()?.trim().orEmpty()
+        currentTransaction = if (parsedAmount != null && parsedAmount.isFinite() && parsedAmount > 0.0) {
+            current.copy(amount = parsedAmount, merchant = rawNote, note = rawNote)
+        } else {
+            current
+        }
+    }
+
+    private fun confirmInternal(mode: String, allowWhenDismissing: Boolean = false) {
+        if (state == OverlayState.IDLE) return
+        if (!allowWhenDismissing && state == OverlayState.DISMISSING) return
         val confirmedTx = currentTransaction
         state = OverlayState.DISMISSING
         safeDetachActiveView()
@@ -1406,7 +1719,7 @@ class AutoRecordOverlayManager internal constructor(
 
         if (confirmedTx != null) {
             logOverlay(
-                "confirmed mode=${if (auto) "auto" else "manual"} type=${confirmedTx.type} " +
+                "confirmed mode=$mode type=${confirmedTx.type} " +
                     "amount=${confirmedTx.amount} merchant=\"${confirmedTx.merchant}\" " +
                     "category=\"${confirmedTx.categoryHint}\" account=\"${confirmedTx.accountHint}\" " +
                     "toAccount=\"${confirmedTx.toAccountHint}\" tags=${confirmedTx.tags}",
@@ -1452,6 +1765,7 @@ class AutoRecordOverlayManager internal constructor(
         swipeAnimator = null
         hideKeyboardAndClearFocus()
         isInlineEditorOpen = false
+        activeSessionIsTest = false
         val view = activeContainer
         activeContainer = null
         activeParams = null
@@ -1489,10 +1803,64 @@ class AutoRecordOverlayManager internal constructor(
         return rect.contains(rawX.roundToInt(), rawY.roundToInt())
     }
 
+    private fun createLocalizedContext(base: Context, locale: Locale): Context {
+        val config = Configuration(base.resources.configuration)
+        config.setLocale(locale)
+        return base.createConfigurationContext(config)
+    }
+
+    private fun localizeTransactionForOverlay(tx: ParsedTransaction): ParsedTransaction {
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val isIncome = tx.type == ParsedTransaction.TYPE_INCOME
+        val cachedCategories = OverlayPresentationHelper.parseCachedList(
+            prefs.getString(if (isIncome) KEY_INCOME_CATEGORIES else KEY_EXPENSE_CATEGORIES, null),
+        )
+        val cachedAccounts = OverlayPresentationHelper.parseCachedList(
+            prefs.getString(KEY_ACCOUNTS, null),
+        )
+        val cachedTags = AutoCaptureSettings.loadKnownTags(appContext)
+
+        val nextCategory = if (tx.type == ParsedTransaction.TYPE_TRANSFER) {
+            transferCategoryLabel()
+        } else {
+            OverlayPresentationHelper.localizeCategory(
+                tx.categoryHint.ifBlank { defaultCategoryLabel() },
+                cachedCategories,
+                sessionLocale,
+            )
+        }
+        val nextAccount = OverlayPresentationHelper.localizeAccount(
+            tx.accountHint,
+            cachedAccounts,
+            sessionLocale,
+        )
+        val nextToAccount = OverlayPresentationHelper.localizeAccount(
+            tx.toAccountHint,
+            cachedAccounts,
+            sessionLocale,
+        )
+        val nextTags = OverlayPresentationHelper.localizeTags(tx.tags, cachedTags, sessionLocale)
+        return tx.copy(
+            categoryHint = nextCategory,
+            accountHint = nextAccount,
+            toAccountHint = nextToAccount,
+            tags = nextTags,
+        )
+    }
+
+    private fun defaultAccountLabel(): String =
+        sessionContext.getString(R.string.auto_capture_overlay_default_account)
+
+    private fun defaultCategoryLabel(): String =
+        sessionContext.getString(R.string.auto_capture_overlay_default_category)
+
+    private fun transferCategoryLabel(): String =
+        sessionContext.getString(R.string.auto_capture_overlay_transfer_category)
+
     private fun localizedTypeLabel(type: String): String = when (type) {
-        ParsedTransaction.TYPE_INCOME -> appContext.getString(R.string.auto_capture_overlay_type_income)
-        ParsedTransaction.TYPE_TRANSFER -> appContext.getString(R.string.auto_capture_overlay_type_transfer)
-        else -> appContext.getString(R.string.auto_capture_overlay_type_expense)
+        ParsedTransaction.TYPE_INCOME -> sessionContext.getString(R.string.auto_capture_overlay_type_income)
+        ParsedTransaction.TYPE_TRANSFER -> sessionContext.getString(R.string.auto_capture_overlay_type_transfer)
+        else -> sessionContext.getString(R.string.auto_capture_overlay_type_expense)
     }
 
     private fun resolveDefaultCategoryForType(targetType: String, currentCategory: String): String {
@@ -1502,17 +1870,19 @@ class AutoRecordOverlayManager internal constructor(
             prefs.getString(if (isIncome) KEY_INCOME_CATEGORIES else KEY_EXPENSE_CATEGORIES, null),
         )
         val base = cached.ifEmpty {
-            if (isIncome) OverlayPresentationHelper.DEFAULT_INCOME_CATEGORIES
-            else OverlayPresentationHelper.DEFAULT_EXPENSE_CATEGORIES
+            if (isIncome) OverlayPresentationHelper.defaultIncomeCategories(sessionLocale)
+            else OverlayPresentationHelper.defaultExpenseCategories(sessionLocale)
         }
         val clean = currentCategory.trim()
-        if (clean.isNotEmpty() &&
-            clean != ParsedTransaction.TRANSFER_CATEGORY &&
-            base.any { it.equals(clean, ignoreCase = true) }
-        ) {
-            return clean
+        if (clean.isNotEmpty() && !OverlayPresentationHelper.isTransferCategory(clean)) {
+            val localized = OverlayPresentationHelper.localizeCategory(clean, cached, sessionLocale)
+            base.firstOrNull { it.equals(localized, ignoreCase = true) }?.let { return it }
         }
-        return ParsedTransaction.DEFAULT_CATEGORY
+        return OverlayPresentationHelper.localizeCategory(
+            defaultCategoryLabel(),
+            cached,
+            sessionLocale,
+        )
     }
 
     private fun loadCategoryOptions(tx: ParsedTransaction): List<String> {
@@ -1525,9 +1895,9 @@ class AutoRecordOverlayManager internal constructor(
             ),
         )
         val defaults = if (isIncome) {
-            OverlayPresentationHelper.DEFAULT_INCOME_CATEGORIES
+            OverlayPresentationHelper.defaultIncomeCategories(sessionLocale)
         } else {
-            OverlayPresentationHelper.DEFAULT_EXPENSE_CATEGORIES
+            OverlayPresentationHelper.defaultExpenseCategories(sessionLocale)
         }
         return OverlayPresentationHelper.mergeOptions(tx.categoryHint, cached, defaults)
     }
@@ -1540,7 +1910,7 @@ class AutoRecordOverlayManager internal constructor(
         return OverlayPresentationHelper.mergeOptions(
             currentHint,
             cached,
-            OverlayPresentationHelper.DEFAULT_ACCOUNTS,
+            OverlayPresentationHelper.defaultAccounts(sessionLocale),
         )
     }
 
@@ -1549,7 +1919,7 @@ class AutoRecordOverlayManager internal constructor(
         val merged = LinkedHashSet<String>()
         tx.tags.map { it.trim() }.filter { it.isNotEmpty() }.forEach { merged.add(it) }
         known.map { it.trim() }.filter { it.isNotEmpty() }.forEach { merged.add(it) }
-        OverlayPresentationHelper.DEFAULT_TAGS.forEach { merged.add(it) }
+        OverlayPresentationHelper.defaultTags(sessionLocale).forEach { merged.add(it) }
         return merged.toList()
     }
 
@@ -1592,7 +1962,6 @@ class AutoRecordOverlayManager internal constructor(
         const val KEY_ACCOUNTS = "accounts_json"
         const val KEY_TAGS = "tags_json"
 
-        private const val DEFAULT_ACCOUNT_LABEL = "默认账户"
         private const val COUNTDOWN_FRAME_INTERVAL_MS = 16L
         private const val SWIPE_FLING_VELOCITY_DP = 700f
     }

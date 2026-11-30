@@ -4,15 +4,15 @@
     <string name="auto_capture_accessibility_description">Used only when enabled to detect payment completion amounts in supported payment apps for local auto-recording. All data stays on your device.</string>
     <string name="auto_capture_notification_label">BeeCount Pro Payment Notification Listener</string>
     <string name="auto_capture_overlay_countdown_fmt">Auto in %1$s</string>
-    <string name="auto_capture_overlay_manual_hint">Paused · Confirm or swipe</string>
-    <string name="auto_capture_overlay_manual_short">Confirm</string>
+    <string name="auto_capture_overlay_manual_hint">Paused · Save or swipe to record</string>
+    <string name="auto_capture_overlay_manual_short">Pending</string>
     <string name="auto_capture_overlay_discard">Discard</string>
     <string name="auto_capture_overlay_confirm">Save</string>
     <string name="auto_capture_overlay_type_expense">Expense</string>
     <string name="auto_capture_overlay_type_income">Income</string>
     <string name="auto_capture_overlay_type_transfer">Transfer</string>
-    <string name="auto_capture_overlay_from_prefix">From:%1$s</string>
-    <string name="auto_capture_overlay_to_prefix">To:%1$s</string>
+    <string name="auto_capture_overlay_from_prefix">From: %1$s</string>
+    <string name="auto_capture_overlay_to_prefix">To: %1$s</string>
     <string name="auto_capture_overlay_to_account_unset">To account</string>
     <string name="auto_capture_overlay_tag_add">+Tag</string>
     <string name="auto_capture_overlay_tag_done">Done</string>
@@ -23,4 +23,7 @@
     <string name="auto_capture_overlay_amount_hint">Amount</string>
     <string name="auto_capture_overlay_note_hint">Merchant or note</string>
     <string name="auto_capture_overlay_amount_invalid">Enter a valid amount &gt; 0</string>
+    <string name="auto_capture_overlay_default_account">Default Account</string>
+    <string name="auto_capture_overlay_default_category">Other</string>
+    <string name="auto_capture_overlay_transfer_category">Transfer</string>
 </resources>

@@ -4,7 +4,7 @@
     <string name="auto_capture_accessibility_description">仅在您开启后，用于识别微信、支付宝、云闪付等支付成功页面金额并辅助快速记账，所有数据仅保存在本地。</string>
     <string name="auto_capture_notification_label">蜜蜂记账 Pro · 动账通知监听</string>
     <string name="auto_capture_overlay_countdown_fmt">%1$s 后自动记账</string>
-    <string name="auto_capture_overlay_manual_hint">已暂停 · 核对或滑动丢弃</string>
+    <string name="auto_capture_overlay_manual_hint">已暂停 · 确认或左右滑动记账</string>
     <string name="auto_capture_overlay_manual_short">待确认</string>
     <string name="auto_capture_overlay_discard">丢弃</string>
     <string name="auto_capture_overlay_confirm">确认记账</string>
@@ -23,4 +23,7 @@
     <string name="auto_capture_overlay_amount_hint">金额</string>
     <string name="auto_capture_overlay_note_hint">商户或备注</string>
     <string name="auto_capture_overlay_amount_invalid">请输入大于 0 的有效金额</string>
+    <string name="auto_capture_overlay_default_account">默认账户</string>
+    <string name="auto_capture_overlay_default_category">其他</string>
+    <string name="auto_capture_overlay_transfer_category">转账</string>
 </resources>
