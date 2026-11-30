@@ -24,6 +24,7 @@ enum AutoCapturePermissionKind {
   notification('notification'),
   overlay('overlay'),
   battery('battery'),
+  sms('sms'),
   appInfo('app_info');
 
   const AutoCapturePermissionKind(this.wireName);
@@ -37,6 +38,7 @@ class AutoCapturePermissionsStatus {
     required this.overlay,
     required this.battery,
     required this.sdkInt,
+    this.sms = false,
   });
 
   final bool accessibility;
@@ -44,6 +46,7 @@ class AutoCapturePermissionsStatus {
   final bool overlay;
   final bool battery;
   final int sdkInt;
+  final bool sms;
 
   factory AutoCapturePermissionsStatus.fromMap(Map<Object?, Object?>? raw) {
     return AutoCapturePermissionsStatus(
@@ -52,12 +55,116 @@ class AutoCapturePermissionsStatus {
       overlay: raw?['overlay'] == true,
       battery: raw?['battery'] == true,
       sdkInt: (raw?['sdkInt'] as num?)?.toInt() ?? 33,
+      sms: raw?['sms'] == true,
+    );
+  }
+}
+
+enum CustomCaptureChannel {
+  accessibility('accessibility'),
+  notification('notification'),
+  both('both');
+
+  const CustomCaptureChannel(this.wireName);
+  final String wireName;
+
+  static CustomCaptureChannel fromWire(String? raw) {
+    switch (raw?.trim().toLowerCase()) {
+      case 'accessibility':
+        return CustomCaptureChannel.accessibility;
+      case 'notification':
+        return CustomCaptureChannel.notification;
+      default:
+        return CustomCaptureChannel.both;
+    }
+  }
+}
+
+class CustomCaptureRule {
+  const CustomCaptureRule({
+    required this.id,
+    required this.name,
+    required this.packageName,
+    this.channel = CustomCaptureChannel.both,
+    this.keywords = const <String>[],
+    this.amountRegex = '',
+    this.merchantRegex = '',
+    this.accountHint = '',
+    this.enabled = true,
+  });
+
+  final String id;
+  final String name;
+  final String packageName;
+  final CustomCaptureChannel channel;
+  final List<String> keywords;
+  final String amountRegex;
+  final String merchantRegex;
+  final String accountHint;
+  final bool enabled;
+
+  factory CustomCaptureRule.fromMap(Map<Object?, Object?> raw) {
+    final rawKeywords = raw['keywords'];
+    final keywords = rawKeywords is List
+        ? rawKeywords
+            .whereType<String>()
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList(growable: false)
+        : const <String>[];
+    return CustomCaptureRule(
+      id: (raw['id'] as String? ?? '').trim(),
+      name: (raw['name'] as String? ?? '').trim(),
+      packageName: (raw['packageName'] as String? ?? '').trim(),
+      channel: CustomCaptureChannel.fromWire(raw['channel'] as String?),
+      keywords: keywords,
+      amountRegex: (raw['amountRegex'] as String? ?? '').trim(),
+      merchantRegex: (raw['merchantRegex'] as String? ?? '').trim(),
+      accountHint: (raw['accountHint'] as String? ?? '').trim(),
+      enabled: raw['enabled'] as bool? ?? true,
+    );
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'id': id,
+        'name': name,
+        'packageName': packageName,
+        'channel': channel.wireName,
+        'keywords': keywords,
+        'amountRegex': amountRegex,
+        'merchantRegex': merchantRegex,
+        'accountHint': accountHint,
+        'enabled': enabled,
+      };
+
+  CustomCaptureRule copyWith({
+    String? id,
+    String? name,
+    String? packageName,
+    CustomCaptureChannel? channel,
+    List<String>? keywords,
+    String? amountRegex,
+    String? merchantRegex,
+    String? accountHint,
+    bool? enabled,
+  }) {
+    return CustomCaptureRule(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      packageName: packageName ?? this.packageName,
+      channel: channel ?? this.channel,
+      keywords: keywords ?? this.keywords,
+      amountRegex: amountRegex ?? this.amountRegex,
+      merchantRegex: merchantRegex ?? this.merchantRegex,
+      accountHint: accountHint ?? this.accountHint,
+      enabled: enabled ?? this.enabled,
     );
   }
 }
 
 class AutoCaptureSettingsState {
   static const String sourceBankNotifications = 'bank_notifications';
+  static const String sourceSmsBroadcast = 'sms_broadcast';
   static const List<String> defaultMonitoredPackages = <String>[
     'com.tencent.mm',
     'com.eg.android.AlipayGphone',
@@ -65,12 +172,14 @@ class AutoCaptureSettingsState {
     'com.sankuai.meituan',
     'com.jingdong.app.mall',
     sourceBankNotifications,
+    sourceSmsBroadcast,
   ];
 
   const AutoCaptureSettingsState({
     required this.masterEnabled,
     required this.autoConfirmEnabled,
     required this.monitoredPackages,
+    this.customRules = const <CustomCaptureRule>[],
   });
 
   factory AutoCaptureSettingsState.defaults() {
@@ -78,12 +187,14 @@ class AutoCaptureSettingsState {
       masterEnabled: true,
       autoConfirmEnabled: true,
       monitoredPackages: defaultMonitoredPackages,
+      customRules: <CustomCaptureRule>[],
     );
   }
 
   final bool masterEnabled;
   final bool autoConfirmEnabled;
   final List<String> monitoredPackages;
+  final List<CustomCaptureRule> customRules;
 
   factory AutoCaptureSettingsState.fromMap(Map<Object?, Object?>? raw) {
     if (raw == null) return AutoCaptureSettingsState.defaults();
@@ -91,10 +202,19 @@ class AutoCaptureSettingsState {
     final packages = rawList is List
         ? rawList.whereType<String>().map((s) => s.trim()).where((s) => s.isNotEmpty).toList()
         : List<String>.from(defaultMonitoredPackages);
+    final rawRules = raw['customRules'];
+    final rules = rawRules is List
+        ? rawRules
+            .whereType<Map<Object?, Object?>>()
+            .map(CustomCaptureRule.fromMap)
+            .where((r) => r.name.isNotEmpty && r.packageName.isNotEmpty)
+            .toList(growable: false)
+        : const <CustomCaptureRule>[];
     return AutoCaptureSettingsState(
       masterEnabled: raw['masterEnabled'] as bool? ?? true,
       autoConfirmEnabled: raw['autoConfirmEnabled'] as bool? ?? true,
       monitoredPackages: packages,
+      customRules: rules,
     );
   }
 
@@ -102,17 +222,20 @@ class AutoCaptureSettingsState {
         'masterEnabled': masterEnabled,
         'autoConfirmEnabled': autoConfirmEnabled,
         'monitoredPackages': monitoredPackages,
+        'customRules': customRules.map((r) => r.toMap()).toList(growable: false),
       };
 
   AutoCaptureSettingsState copyWith({
     bool? masterEnabled,
     bool? autoConfirmEnabled,
     List<String>? monitoredPackages,
+    List<CustomCaptureRule>? customRules,
   }) {
     return AutoCaptureSettingsState(
       masterEnabled: masterEnabled ?? this.masterEnabled,
       autoConfirmEnabled: autoConfirmEnabled ?? this.autoConfirmEnabled,
       monitoredPackages: monitoredPackages ?? this.monitoredPackages,
+      customRules: customRules ?? this.customRules,
     );
   }
 }
