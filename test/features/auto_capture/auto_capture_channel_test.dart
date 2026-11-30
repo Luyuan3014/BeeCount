@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show Locale;
 
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
@@ -733,6 +734,76 @@ void main() {
     expect(navParams?.amount, 0.0);
 
     appLink.dispose();
+    bridge.dispose();
+    container.dispose();
+    await db.close();
+  });
+
+  test('中英文分类/账户同义词双模匹配与模拟测试语言适配', () async {
+    final db = BeeDatabase.forTesting(NativeDatabase.memory());
+    final repo = LocalRepository(db);
+    final ledgerId = await repo.createLedger(name: 'Main', currency: 'CNY');
+    final diningId = await repo.createCategory(name: '餐饮', kind: 'expense');
+    final wechatId = await repo.createAccount(
+      ledgerId: ledgerId,
+      name: '微信零钱',
+      type: 'wechat',
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        repositoryProvider.overrideWithValue(repo),
+        currentLedgerIdProvider.overrideWith((ref) => ledgerId),
+      ],
+    );
+    final bridge = AutoCaptureChannel.forTesting(container);
+
+    final ok = await invokeChannel('commitAutoTransaction', {
+      'type': 'expense',
+      'amount': 18.50,
+      'merchant': 'Luckin Coffee',
+      'categoryName': 'Dining',
+      'accountName': 'WeChat',
+      'note': 'Luckin Coffee',
+    });
+    expect(ok, isTrue);
+
+    final txs = await repo.getTransactionsByLedger(ledgerId);
+    expect(txs, hasLength(1));
+    expect(txs.single.categoryId, diningId);
+    expect(txs.single.accountId, wechatId);
+
+    final recordedCalls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel(AutoCaptureChannel.channelName),
+      (MethodCall call) async {
+        recordedCalls.add(call);
+        return true;
+      },
+    );
+    addTearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel(AutoCaptureChannel.channelName), null));
+
+    await AutoCaptureChannel.triggerSimulatedPayment(
+        locale: const Locale('en'));
+    expect(
+      (recordedCalls.last.arguments as Map)['rawText'],
+      'WeChat Pay: Paid ¥18.50 to Luckin Coffee',
+    );
+    await AutoCaptureChannel.triggerSimulatedPayment(
+        locale: const Locale('zh'));
+    expect(
+      (recordedCalls.last.arguments as Map)['rawText'],
+      '微信支付：您已向瑞幸咖啡付款18.50元',
+    );
+    await AutoCaptureChannel.dismissTestOverlay();
+    expect(recordedCalls.last.method, 'dismissOverlay');
+    expect(recordedCalls.last.arguments, {'onlyTest': true});
+
     bridge.dispose();
     container.dispose();
     await db.close();
