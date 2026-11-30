@@ -487,4 +487,90 @@ void main() {
     container.dispose();
     await db.close();
   });
+
+  test('Phase 5 permission/settings/simulation channel helpers encode and decode payloads', () async {
+    final recorded = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel(AutoCaptureChannel.channelName),
+      (MethodCall call) async {
+        recorded.add(call);
+        switch (call.method) {
+          case 'checkPermissions':
+            return <String, dynamic>{
+              'accessibility': true,
+              'notification': false,
+              'overlay': true,
+              'battery': false,
+              'sdkInt': 36,
+            };
+          case 'openPermissionSetting':
+            return true;
+          case 'getSettings':
+            return <String, dynamic>{
+              'masterEnabled': false,
+              'autoConfirmEnabled': false,
+              'monitoredPackages': <String>['com.tencent.mm'],
+            };
+          case 'updateSettings':
+            return true;
+          case 'triggerTestOverlay':
+            return true;
+          default:
+            return null;
+        }
+      },
+    );
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+        const MethodChannel(AutoCaptureChannel.channelName),
+        null,
+      );
+    });
+
+    final perms = await AutoCaptureChannel.checkPermissions();
+    expect(perms.accessibility, isTrue);
+    expect(perms.notification, isFalse);
+    expect(perms.overlay, isTrue);
+    expect(perms.battery, isFalse);
+    expect(perms.sdkInt, 36);
+
+    expect(
+      await AutoCaptureChannel.openPermissionSetting(
+        AutoCapturePermissionKind.accessibility,
+      ),
+      isTrue,
+    );
+    final settings = await AutoCaptureChannel.getSettings();
+    expect(settings.masterEnabled, isFalse);
+    expect(settings.autoConfirmEnabled, isFalse);
+    expect(settings.monitoredPackages, equals(['com.tencent.mm']));
+
+    expect(
+      await AutoCaptureChannel.updateSettings(
+        settings.copyWith(masterEnabled: true),
+      ),
+      isTrue,
+    );
+    expect(await AutoCaptureChannel.triggerSimulatedPayment(), isTrue);
+
+    expect(
+      recorded.map((c) => c.method).toList(),
+      equals([
+        'checkPermissions',
+        'openPermissionSetting',
+        'getSettings',
+        'updateSettings',
+        'triggerTestOverlay',
+      ]),
+    );
+    expect(
+      Map<String, dynamic>.from(recorded[1].arguments as Map),
+      equals({'permission': 'accessibility'}),
+    );
+    final simArgs = Map<String, dynamic>.from(recorded[4].arguments as Map);
+    expect(simArgs['simulatePipeline'], isTrue);
+    expect(simArgs['rawText'], contains('瑞幸咖啡'));
+  });
 }
