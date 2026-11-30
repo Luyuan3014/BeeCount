@@ -10,11 +10,12 @@ def buildingAppBundle = gradle.startParameter.taskNames.any { it.toLowerCase().c
 // Explicit APK-only switch used by the audited Beta/local wrapper. Normal
 // release builds retain the established multi-ABI outputs.
 def requestedApkAbi = System.getenv('BEECOUNT_APK_ABI') ?: ''
-if (requestedApkAbi && requestedApkAbi != 'arm64-v8a') {
-    throw new GradleException('Unsupported BEECOUNT_APK_ABI')
+def supportedApkAbis = ['arm64-v8a', 'x86_64', 'armeabi-v7a']
+if (requestedApkAbi && !supportedApkAbis.contains(requestedApkAbi)) {
+    throw new GradleException("Unsupported BEECOUNT_APK_ABI: ${requestedApkAbi}")
 }
-def arm64OnlyApk = requestedApkAbi == 'arm64-v8a'
-if (arm64OnlyApk && buildingAppBundle) {
+def singleAbiApk = requestedApkAbi != ''
+if (singleAbiApk && buildingAppBundle) {
     throw new GradleException('BEECOUNT_APK_ABI is for APK builds only')
 }
 
@@ -58,8 +59,8 @@ android {
         versionName = flutter.versionName
         manifestPlaceholders += [appName: "蜜蜂记账 Pro"]
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        if (arm64OnlyApk) {
-            ndk { abiFilters 'arm64-v8a' }
+        if (singleAbiApk) {
+            ndk { abiFilters requestedApkAbi }
         }
     // 当未在命令行指定 --flavor 时，默认选择 dev 风味，避免 Flutter 调试找不到 APK。
     missingDimensionStrategy "env", "dev"
@@ -93,12 +94,12 @@ android {
         abi {
             // A single-ABI Beta uses NDK filtering without splits. Flutter's
             // split-per-abi adds 2000 to ARM64 version codes, so do not use it.
-            enable = !buildingAppBundle && !arm64OnlyApk
+            enable = !buildingAppBundle && !singleAbiApk
             reset()
-            if (!arm64OnlyApk) {
+            if (!singleAbiApk) {
                 include 'arm64-v8a', 'armeabi-v7a', 'x86_64'
             }
-            universalApk !arm64OnlyApk
+            universalApk !singleAbiApk
         }
     }
 
@@ -208,7 +209,7 @@ android.applicationVariants.all { variant ->
             def baseName
             if (abi == null) {
                 // splits.abi.universalApk=true 产出的 universal 包(含所有 include 的 ABI)
-                baseName = arm64OnlyApk
+                baseName = singleAbiApk
                     ? "app-${flavor}-release-v${vName}(${vCode}).apk"
                     : "app-${flavor}-universal-release-v${vName}(${vCode}).apk"
             } else if (abi == "arm64-v8a") {
