@@ -174,3 +174,32 @@ Agent 在开发过程中每次自检必须核对以下四项：
 - [ ] **二次防重保障**：除 `CaptureEventBus` 的 15 秒内存去重外，在落库层也应检查最近 10 秒内是否存在“相同金额 + 相同商户”的记录，防止服务重启导致的边界重复写入。
 - [ ] **权限受限提示**：在设置页顶部增加简短提示卡片，引导 Android 13+ 侧载用户前往“系统设置 -> 应用信息 -> 右上角三点 -> 允许受限制的设置”后开启无障碍与通知权限。
 - [ ] **上游合并友好性**：检查 `git status`，确认对原仓库现有文件的改动不超过 5 个文件且均为轻量级入口挂载。
+
+---
+
+## 7. 尚未覆盖与功能边界（Phase 5 完成基线与后续完善方向）
+
+> Phase 0–5（Gate 0–5）已按上述路线图完成闭环并归档于 [AUTO_CAPTURE_RECORD_ZH.md](docs/development/AUTO_CAPTURE_RECORD_ZH.md)。以下记录当前实现的已知边界与未覆盖项，作为后续阶段继续开发完善的基准。
+
+### 7.1 采集来源与平台覆盖边界（已于 7.1 阶段完善）
+- **[已解决] 动态无障碍监听与自定义规则**：已移除 `accessibility_service_config.xml` 硬编码 `packageNames`，`PaymentAccessibilityService` 按已勾选内置来源与启用中的 `CustomCaptureRule` 动态同步 `serviceInfo.packageNames`；设置页新增「自定义采集规则」管理（快捷预设 + 自定义包名、监听通道、关键词、金额/商户正则、默认账户及启停/编辑/删除）。
+- **[已解决] UI 改版兜底加固**：`SlidingWindowCaptureBus.normalizeSplitAmountText` 预合并跨行拆分的 `¥\n18\n.50` 等金额节点，扩充支付完成变体词与模板过滤词；并支持通过自定义规则为现有包名补充新版关键词与正则。
+- **[已解决] 银行/短信动账扩展**：扩充通知栏内置银行包名/特征词并支持通配（`*`）规则兜底；新增可选 `RECEIVE_SMS` 广播接收器 `SmsTransactionReceiver`（仅实时监听新到动账短信广播，不读取历史收件箱），经 `CaptureEventBus` 15 秒窗口统一去重。
+- **[已解决平台入口] iOS 入口与沙盒边界说明**：`smart_billing_entries.dart` 已在 iOS 同步展示「自动记账（快捷指令）」入口；受苹果系统沙盒限制，iOS 仍无跨 App 无障碍读屏与通知拦截能力，页面明确说明边界并提供 Apple Pay「交易」/银行短信「信息」自动化模板（`beecount://auto-billing?text=`）、截图 `AppIntents` 及 URL Scheme 指南入口。
+
+### 7.2 悬浮窗交互与交易类型边界
+- **悬浮窗仅支持轻修正**：`AutoRecordOverlayManager` 当前仅支持在卡片内点击切换分类与账户、触摸暂停倒计时、左右滑动丢弃及确认入账；不支持直接修改金额、商户/备注或收支类型，也未提供“跳转 App 完整记账页编辑”入口。
+- **不支持转账与标签**：`ParsedTransaction` 与 `RegexTransactionParser` 仅覆盖 `expense` 与 `income`，暂不支持自动识别转账（`transfer`）及自动绑定标签（tags）。
+
+### 7.3 后台直写与在线 AI 兜底边界
+- **离线直写无 AI 与作者标记**：当 App 进程被杀或 Flutter 引擎未存活时，AI 慢车道不可用（自动退回本地正则 `RegexTransactionParser`）；且 `NativeSqliteFallbackWriter` 按 `Schema v37` 写入 `transactions` / `local_changes` 时不会填充共享账本作者字段（`created_by_user_id` / `last_edited_by_user_id`），需依赖后续云端同步回填。
+
+### 7.4 真实场景验收与分发合规边界
+- **实盘与在线 AI 实呼待补测**：Gate 0–5 验收主要基于合成测试文本与设置页「模拟测试悬浮窗」（`瑞幸咖啡 ¥18.50`），尚未在真机配置公网大模型 Key 实呼验证 AI 兜底链路，也尚未记录微信/支付宝/银行真实消费弹窗与后台杀进程冷写的实盘回归验收。
+- **隔离包名与渠道门控**：`android/app/build.gradle` 当前仍保留 `applicationIdSuffix ".custom"`（应用名 `蜜蜂记账 Pro`）；且 `smart_billing_entries.dart` 仅判断 `policy.android` 而未按 `googlePlay` 隐藏入口，若面向 Google Play 分发需先补充渠道门控并评估无障碍权限政策合规性。
+
+### 7.5 后续完善优先项（Phase 6+ 建议）
+1. **实盘回归与 AI 调优**：在真机实测微信/支付宝/云闪付/银行真实消费与退款场景（含后台杀进程直写），补齐线上 LLM Key 实呼压测与正则词典补充。
+2. **悬浮窗交互补全**：增加金额/备注快捷编辑或“打开详情页完善”深链跳转，按需扩展转账（`transfer`）识别。
+3. ~~**规则可扩展性**~~（7.1 已完成）：支持设置页自定义包名、关键词/正则规则、可选短信广播与 iOS 快捷指令入口。
+4. **发布与同步收敛**：按分发目标整理包名后缀与 `googlePlay` 入口门控；按需评估是否在原生直写层补齐共享账本作者标记。
