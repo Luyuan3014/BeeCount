@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -345,6 +346,168 @@ class OverlayManagerTest {
             assertTrue(host.attachedViews.isEmpty())
             assertEquals(2, host.removeCount)
         }
+    }
+
+    @Test
+    fun typeSwitchTransferAccountsTagMultiSelectAndInlineEditorWorkEndToEnd() {
+        val host = FakeOverlayWindowHost()
+        val manager = AutoRecordOverlayManager(
+            context = appContext,
+            windowHost = host,
+            countdownDurationMs = 3_500L,
+        )
+        val confirmedRef = AtomicReference<ParsedTransaction?>()
+        val confirmedLatch = CountDownLatch(1)
+        manager.onConfirm = { tx ->
+            confirmedRef.set(tx)
+            confirmedLatch.countDown()
+        }
+
+        instrumentation.runOnMainSync {
+            assertTrue(manager.show(sampleExpense().copy(tags = listOf("瑞幸"))))
+            val root = manager.activeViewForTesting!!
+            val typeChip = root.findViewById<TextView>(R.id.overlay_type_chip)
+            val catChip = root.findViewById<TextView>(R.id.overlay_category_chip)
+            val acctChip = root.findViewById<TextView>(R.id.overlay_account_chip)
+            val toAcctChip = root.findViewById<TextView>(R.id.overlay_to_account_chip)
+            val tagChip = root.findViewById<TextView>(R.id.overlay_tag_chip)
+            val pickerContainer = root.findViewById<LinearLayout>(R.id.overlay_picker_container)
+            val pickerScroll = root.findViewById<View>(R.id.overlay_picker_scroll)
+            val editorPanel = root.findViewById<View>(R.id.overlay_editor_panel)
+            val amountEdit = root.findViewById<EditText>(R.id.overlay_edit_amount)
+            val noteEdit = root.findViewById<EditText>(R.id.overlay_edit_note)
+            val errorView = root.findViewById<TextView>(R.id.overlay_editor_error)
+
+            val transferLabel = appContext.getString(R.string.auto_capture_overlay_type_transfer)
+            val unsetToLabel = appContext.getString(R.string.auto_capture_overlay_to_account_unset)
+            val fromWechat = appContext.getString(R.string.auto_capture_overlay_from_prefix, "微信")
+            val toUnset = appContext.getString(R.string.auto_capture_overlay_to_prefix, unsetToLabel)
+            val toAlipay = appContext.getString(R.string.auto_capture_overlay_to_prefix, "支付宝")
+            val doneLabel = appContext.getString(R.string.auto_capture_overlay_tag_done)
+
+            // 1. Switch type -> transfer
+            typeChip.performClick()
+            assertEquals(View.VISIBLE, pickerScroll.visibility)
+            (0 until pickerContainer.childCount)
+                .map { pickerContainer.getChildAt(it) as TextView }
+                .first { it.text.toString() == transferLabel }
+                .performClick()
+            assertEquals("$transferLabel ▾", typeChip.text.toString())
+            assertEquals(View.GONE, catChip.visibility)
+            assertEquals(View.VISIBLE, toAcctChip.visibility)
+            assertEquals("$fromWechat ▾", acctChip.text.toString())
+            assertEquals("$toUnset ▾", toAcctChip.text.toString())
+            assertEquals("¥18.50", root.findViewById<TextView>(R.id.overlay_amount).text.toString())
+
+            // Pick target account -> 支付宝
+            toAcctChip.performClick()
+            (0 until pickerContainer.childCount)
+                .map { pickerContainer.getChildAt(it) as TextView }
+                .first { it.text.toString() == "支付宝" }
+                .performClick()
+            assertEquals("$toAlipay ▾", toAcctChip.text.toString())
+
+            // 2. Multi-select tags without closing picker until Done/完成
+            tagChip.performClick()
+            assertEquals(View.VISIBLE, pickerScroll.visibility)
+            (0 until pickerContainer.childCount)
+                .map { pickerContainer.getChildAt(it) as TextView }
+                .first { it.text.toString() == "#出差" }
+                .performClick()
+            assertEquals(View.VISIBLE, pickerScroll.visibility)
+            assertEquals("#瑞幸 #出差", tagChip.text.toString())
+            (0 until pickerContainer.childCount)
+                .map { pickerContainer.getChildAt(it) as TextView }
+                .first { it.text.toString() == doneLabel }
+                .performClick()
+            assertEquals(View.GONE, pickerScroll.visibility)
+
+            // 3. Inline amount & note edit toggles FLAG_NOT_FOCUSABLE and validates > 0
+            assertTrue((host.lastParams!!.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0)
+            root.findViewById<View>(R.id.overlay_btn_edit).performClick()
+            assertEquals(View.VISIBLE, editorPanel.visibility)
+            assertEquals(0, host.lastParams!!.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+
+            amountEdit.setText("0")
+            root.findViewById<View>(R.id.overlay_btn_apply_edit).performClick()
+            assertEquals(View.VISIBLE, errorView.visibility)
+            assertEquals(View.VISIBLE, editorPanel.visibility)
+
+            amountEdit.setText("520.50")
+            noteEdit.setText("支付宝转入备用金")
+            root.findViewById<View>(R.id.overlay_btn_apply_edit).performClick()
+            assertEquals(View.GONE, editorPanel.visibility)
+            assertTrue((host.lastParams!!.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0)
+            assertEquals("¥520.50", root.findViewById<TextView>(R.id.overlay_amount).text.toString())
+            assertEquals("支付宝转入备用金", root.findViewById<TextView>(R.id.overlay_merchant).text.toString())
+
+            root.findViewById<View>(R.id.overlay_btn_confirm).performClick()
+        }
+
+        assertTrue(confirmedLatch.await(1, TimeUnit.SECONDS))
+        val confirmed = confirmedRef.get()!!
+        assertEquals(ParsedTransaction.TYPE_TRANSFER, confirmed.type)
+        assertEquals(520.50, confirmed.amount, 0.001)
+        assertEquals("支付宝转入备用金", confirmed.note)
+        assertEquals("微信", confirmed.accountHint)
+        assertEquals("支付宝", confirmed.toAccountHint)
+        assertEquals(listOf("瑞幸", "出差"), confirmed.tags)
+    }
+
+    @Test
+    fun fullEditorButtonDetachesWithoutConfirmingAndBuildsDeepLinkUri() {
+        val host = FakeOverlayWindowHost()
+        val manager = AutoRecordOverlayManager(
+            context = appContext,
+            windowHost = host,
+            countdownDurationMs = 3_500L,
+        )
+        val confirmedLatch = CountDownLatch(1)
+        val fullEditorRef = AtomicReference<ParsedTransaction?>()
+        manager.onConfirm = { confirmedLatch.countDown() }
+        manager.onOpenFullEditor = { tx -> fullEditorRef.set(tx) }
+
+        instrumentation.runOnMainSync {
+            manager.nightModeOverride = true
+            assertTrue(
+                manager.show(
+                    ParsedTransaction(
+                        type = ParsedTransaction.TYPE_TRANSFER,
+                        amount = 300.0,
+                        merchant = "微信 → 招行(6688)",
+                        accountHint = "微信",
+                        toAccountHint = "招行信用卡",
+                        categoryHint = ParsedTransaction.TRANSFER_CATEGORY,
+                        note = "卡内周转",
+                        tags = listOf("周转"),
+                    ),
+                ),
+            )
+            val root = manager.activeViewForTesting!!
+            val narrowWidth = (320 * appContext.resources.displayMetrics.density).toInt()
+            layoutForTest(root, narrowWidth)
+            root.dispatchTouchEvent(MotionEvent.obtain(10L, 10L, MotionEvent.ACTION_DOWN, 20f, 20f, 0))
+            layoutForTest(root, narrowWidth)
+            val fullBtn = root.findViewById<TextView>(R.id.overlay_btn_full_editor)
+            assertEquals(View.VISIBLE, fullBtn.visibility)
+            assertTrue(fullBtn.measuredWidth > 0)
+            fullBtn.performClick()
+            assertFalse(manager.isShowing)
+            assertTrue(host.attachedViews.isEmpty())
+        }
+
+        assertFalse(confirmedLatch.await(150, TimeUnit.MILLISECONDS))
+        val draft = fullEditorRef.get()!!
+        val uri = AutoCaptureManager.buildFullEditorUri(draft)
+        assertEquals("beecount", uri.scheme)
+        assertEquals("new", uri.host)
+        assertEquals("transfer", uri.getQueryParameter("type"))
+        assertEquals("300.00", uri.getQueryParameter("amount"))
+        assertEquals("卡内周转", uri.getQueryParameter("note"))
+        assertEquals("微信", uri.getQueryParameter("account"))
+        assertEquals("招行信用卡", uri.getQueryParameter("to_account"))
+        assertEquals("周转", uri.getQueryParameter("tags"))
+        assertEquals(null, uri.getQueryParameter("category"))
     }
 
     @Test
