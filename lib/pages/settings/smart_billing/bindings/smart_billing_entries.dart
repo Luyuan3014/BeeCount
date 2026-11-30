@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../ai/ai_settings_page.dart';
+import '../../../../features/auto_capture/auto_capture_settings_page.dart';
 import '../../../automation/auto_billing_settings_page.dart';
 import '../../shortcuts_guide_page.dart';
 import 'smart_billing_dialogs.dart';
@@ -86,6 +87,9 @@ class SmartBillingEntries extends ConsumerWidget {
       ]),
       const SizedBox(height: 12),
       smartBillingCard(context, [
+        if (policy.android)
+          row('Zap', l.autoCaptureEntryTitle, l.autoCaptureEntryDesc,
+              () => open(const AutoCaptureSettingsPage())),
         if (policy.share)
           guide('Share2', l.shareBilling, l.shareBillingDesc,
               l.shareBillingGuide, l.smartBillingVisionAIRequired,
