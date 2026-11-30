@@ -52,7 +52,7 @@
 +-----------------------------------------------------------------------+
 |  层 3：原生交互悬浮窗 (Kotlin WindowManager - autocapture/overlay)     |
 |  - 顶部浮现极简卡片：[分类图标] 商户名 | 金额 | 账户                    |
-|  - 支持点击快捷切换分类/账户、左右滑动丢弃误触                           |
+|  - 支持点击快捷切换分类/账户、左右滑动快捷确认记账（丢弃走按钮）         |
 |  - 3.5秒自动确认倒计时进度条（用户触摸卡片立即暂停倒计时转为手动确认）    |
 +-----------------------------------+-----------------------------------+
                                     | 确认入账 (Commit)
@@ -188,7 +188,7 @@ Agent 在开发过程中每次自检必须核对以下四项：
 - **[已解决平台入口] iOS 入口与沙盒边界说明**：`smart_billing_entries.dart` 已在 iOS 同步展示「自动记账（快捷指令）」入口；受苹果系统沙盒限制，iOS 仍无跨 App 无障碍读屏与通知拦截能力，页面明确说明边界并提供 Apple Pay「交易」/银行短信「信息」自动化模板（`beecount://auto-billing?text=`）、截图 `AppIntents` 及 URL Scheme 指南入口。
 
 ### 7.2 悬浮窗交互与交易类型边界（已于 7.2 阶段完善）
-- **[已解决] 悬浮窗全交互与完整记账页跳转**：`AutoRecordOverlayManager` 新增交易类型胶囊切换（`支出 / 收入 / 转账`）、点击金额/商户或「编辑」按钮展开内联编辑区（临时清除 `WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE` 呼起系统输入法，校验 `amount > 0` 后应用）、多选标签芯片条，以及「完整记账」按钮——释放浮窗而不提前入账，并按包名定向拉起 `beecount://new?type=...&amount=...&note=...&category=...&account=...&to_account=...&tags=...` 直达预填的 `TransactionEditorPage`（含冷/热启动参数透传）。
+- **[已解决] 悬浮窗全交互与完整记账页跳转**：`AutoRecordOverlayManager` 新增交易类型胶囊切换（`支出 / 收入 / 转账`）、点击金额/商户或「编辑」按钮展开内联编辑区（临时清除 `WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE` 呼起系统输入法，校验 `amount > 0` 后应用）、多选标签芯片条，以及「完整记账」按钮——释放浮窗而不提前入账，并按包名定向拉起 `beecount://new?type=...&amount=...&note=...&category=...&account=...&to_account=...&tags=...` 直达预填的 `TransactionEditorPage`（含冷/热启动参数透传），按应用内语言自适应简/繁/英悬浮窗与默认类别账户映射，支持左右滑动快捷确认记账，并在模拟测试悬浮窗未保存退出页面或退至后台时自动关闭。
 - **[已解决] 转账识别与标签双模持久化**：`ParsedTransaction`、`RegexTransactionParser`、AI 慢车道及 `AutoCaptureChannel` / `AutoCaptureRepository` / `NativeSqliteFallbackWriter` 已完整支持 `transfer`（含 `toAccountHint` -> `to_account_id`、`转账` 分类及跨币种防误绑守卫）与标签多选/自动提取（受 `smartBillingAutoTags` 门控，落库写入 `tags`、`transaction_tags` 并在开启云同步追踪时记录 `ledger_id = 0` 的 `tag` 变更）。
 
 ### 7.3 后台直写与在线 AI 兜底边界
