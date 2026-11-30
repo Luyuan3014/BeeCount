@@ -76,10 +76,10 @@ class NativeSqliteFallbackWriter internal constructor(
         val flutterPrefs = flutterPrefsProvider()
         val autoPrefs = autoCapturePrefsProvider()
         val amount = abs(rawAmount)
-        val type = if (transaction.type == ParsedTransaction.TYPE_INCOME) {
-            ParsedTransaction.TYPE_INCOME
-        } else {
-            ParsedTransaction.TYPE_EXPENSE
+        val type = when (transaction.type) {
+            ParsedTransaction.TYPE_INCOME -> ParsedTransaction.TYPE_INCOME
+            ParsedTransaction.TYPE_TRANSFER -> ParsedTransaction.TYPE_TRANSFER
+            else -> ParsedTransaction.TYPE_EXPENSE
         }
         val effectiveNote = transaction.note.trim().ifEmpty { transaction.merchant.trim() }
         val normalizedNote = effectiveNote.ifEmpty { null }
@@ -112,13 +112,17 @@ class NativeSqliteFallbackWriter internal constructor(
                     return true
                 }
 
-                val categoryId = resolveCategoryId(
-                    db = db,
-                    kind = type,
-                    categoryHint = transaction.categoryHint,
-                    merchant = transaction.merchant,
-                    note = effectiveNote,
-                )
+                val categoryId = if (type == ParsedTransaction.TYPE_TRANSFER) {
+                    resolveTransferCategoryId(db)
+                } else {
+                    resolveCategoryId(
+                        db = db,
+                        kind = type,
+                        categoryHint = transaction.categoryHint,
+                        merchant = transaction.merchant,
+                        note = effectiveNote,
+                    )
+                }
 
                 val accountEnabled = readBooleanPref(flutterPrefs, KEY_ACCOUNT_FEATURE_ENABLED, true)
                 val matchedAccount = if (accountEnabled) {
@@ -128,6 +132,7 @@ class NativeSqliteFallbackWriter internal constructor(
                         type = type,
                         accountHint = transaction.accountHint,
                         ledgerCurrency = ledger.currency,
+                        allowDefaultFallback = type != ParsedTransaction.TYPE_TRANSFER,
                     )
                 } else {
                     null
@@ -138,6 +143,18 @@ class NativeSqliteFallbackWriter internal constructor(
                     ?.takeIf { it.isNotEmpty() }
                     ?.uppercase(Locale.ROOT)
                     ?: ledger.currency
+
+                val matchedToAccount = if (accountEnabled && type == ParsedTransaction.TYPE_TRANSFER) {
+                    resolveTransferToAccount(
+                        db = db,
+                        toAccountHint = transaction.toAccountHint,
+                        fromAccount = matchedAccount,
+                        expectedCurrency = txCurrency,
+                    )
+                } else {
+                    null
+                }
+
                 val nativeAmount = resolveNativeAmount(
                     db = db,
                     amount = amount,
@@ -152,7 +169,7 @@ class NativeSqliteFallbackWriter internal constructor(
                     put("amount", amount)
                     if (categoryId != null) put("category_id", categoryId) else putNull("category_id")
                     if (matchedAccount != null) put("account_id", matchedAccount.id) else putNull("account_id")
-                    putNull("to_account_id")
+                    if (matchedToAccount != null) put("to_account_id", matchedToAccount.id) else putNull("to_account_id")
                     put("happened_at", nowSeconds)
                     if (normalizedNote != null) put("note", normalizedNote) else putNull("note")
                     putNull("recurring_id")
@@ -169,9 +186,20 @@ class NativeSqliteFallbackWriter internal constructor(
                     return false
                 }
 
-                if (autoPrefs.getBoolean(KEY_TRACKS_CLOUD_CHANGES, false)) {
+                val tracksCloud = autoPrefs.getBoolean(KEY_TRACKS_CLOUD_CHANGES, false)
+                attachTagsIfPresent(
+                    db = db,
+                    transactionId = insertedId,
+                    rawTags = transaction.tags,
+                    tracksCloud = tracksCloud,
+                    nowMillis = nowMillis,
+                    nowSeconds = nowSeconds,
+                )
+
+                if (tracksCloud) {
                     recordCloudLocalChange(
                         db = db,
+                        entityType = "transaction",
                         entityId = insertedId,
                         entitySyncId = syncId,
                         ledgerId = ledger.id,
@@ -331,13 +359,20 @@ class NativeSqliteFallbackWriter internal constructor(
         return usable.last().id
     }
 
-    private fun resolveAccount(
-        db: SQLiteDatabase,
-        flutterPrefs: SharedPreferences,
-        type: String,
-        accountHint: String,
-        ledgerCurrency: String,
-    ): AccountRow? {
+    private fun resolveTransferCategoryId(db: SQLiteDatabase): Long? {
+        return try {
+            db.rawQuery(
+                "SELECT id FROM categories WHERE kind = 'transfer' ORDER BY id ASC LIMIT 1",
+                null,
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getLong(0) else null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun loadVisibleAccounts(db: SQLiteDatabase): List<AccountRow> {
         val accounts = ArrayList<AccountRow>()
         db.rawQuery(
             """
@@ -361,18 +396,40 @@ class NativeSqliteFallbackWriter internal constructor(
                 )
             }
         }
-        if (accounts.isEmpty()) return null
+        return accounts
+    }
 
-        val cleanHint = accountHint.trim()
-        val usableHint = if (cleanHint.isEmpty() || cleanHint == "默认账户" || cleanHint == "Default Account") {
+    private fun normalizeAccountHint(rawHint: String): String {
+        val clean = rawHint.trim()
+        return if (clean.isEmpty() ||
+            clean == "默认账户" ||
+            clean == "Default Account" ||
+            clean == "转入账户" ||
+            clean == "To account"
+        ) {
             ""
         } else {
-            cleanHint
+            clean
         }
+    }
 
+    private fun resolveAccount(
+        db: SQLiteDatabase,
+        flutterPrefs: SharedPreferences,
+        type: String,
+        accountHint: String,
+        ledgerCurrency: String,
+        allowDefaultFallback: Boolean = true,
+    ): AccountRow? {
+        val accounts = loadVisibleAccounts(db)
+        if (accounts.isEmpty()) return null
+
+        val usableHint = normalizeAccountHint(accountHint)
         if (usableHint.isNotEmpty()) {
             matchAccountByHint(accounts, usableHint)?.let { return it }
         }
+
+        if (!allowDefaultFallback) return null
 
         val defaultKey = if (type == ParsedTransaction.TYPE_INCOME) {
             KEY_DEFAULT_INCOME_ACCOUNT_ID
@@ -389,6 +446,91 @@ class NativeSqliteFallbackWriter internal constructor(
             }
         }
         return null
+    }
+
+    private fun resolveTransferToAccount(
+        db: SQLiteDatabase,
+        toAccountHint: String,
+        fromAccount: AccountRow?,
+        expectedCurrency: String,
+    ): AccountRow? {
+        val usableHint = normalizeAccountHint(toAccountHint)
+        if (usableHint.isEmpty()) return null
+        val candidates = loadVisibleAccounts(db).filter { acc ->
+            acc.id != fromAccount?.id &&
+                acc.currency.trim().ifEmpty { "CNY" }.equals(expectedCurrency, ignoreCase = true)
+        }
+        return matchAccountByHint(candidates, usableHint)
+    }
+
+    private fun attachTagsIfPresent(
+        db: SQLiteDatabase,
+        transactionId: Long,
+        rawTags: List<String>,
+        tracksCloud: Boolean,
+        nowMillis: Long,
+        nowSeconds: Long,
+    ) {
+        val cleanTags = rawTags.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanTags.isEmpty()) return
+
+        for (tagName in cleanTags) {
+            try {
+                var tagId: Long? = null
+                db.rawQuery(
+                    "SELECT id FROM tags WHERE name = ? LIMIT 1",
+                    arrayOf(tagName),
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        tagId = cursor.getLong(0)
+                    }
+                }
+                if (tagId == null) {
+                    val tagSyncId = UUID.randomUUID().toString()
+                    val newId = db.insertOrThrow(
+                        "tags",
+                        null,
+                        ContentValues().apply {
+                            put("name", tagName)
+                            put("sort_order", 0)
+                            put("created_at", nowSeconds)
+                            put("sync_id", tagSyncId)
+                        },
+                    )
+                    if (newId > 0L) {
+                        tagId = newId
+                        if (tracksCloud) {
+                            recordCloudLocalChange(
+                                db = db,
+                                entityType = "tag",
+                                entityId = newId,
+                                entitySyncId = tagSyncId,
+                                ledgerId = 0L,
+                                nowMillis = nowMillis,
+                                nowSeconds = nowSeconds,
+                            )
+                        }
+                    }
+                }
+                val resolvedTagId = tagId ?: continue
+                val exists = db.rawQuery(
+                    "SELECT 1 FROM transaction_tags WHERE transaction_id = ? AND tag_id = ? LIMIT 1",
+                    arrayOf(transactionId.toString(), resolvedTagId.toString()),
+                ).use { it.moveToFirst() }
+                if (!exists) {
+                    db.insertOrThrow(
+                        "transaction_tags",
+                        null,
+                        ContentValues().apply {
+                            put("transaction_id", transactionId)
+                            put("tag_id", resolvedTagId)
+                        },
+                    )
+                }
+            } catch (t: Throwable) {
+                logWarn("failed to attach tag \"$tagName\" to tx=$transactionId: ${t.message}")
+            }
+        }
     }
 
     private fun resolveNativeAmount(
@@ -440,6 +582,7 @@ class NativeSqliteFallbackWriter internal constructor(
 
     private fun recordCloudLocalChange(
         db: SQLiteDatabase,
+        entityType: String = "transaction",
         entityId: Long,
         entitySyncId: String,
         ledgerId: Long,
@@ -451,10 +594,10 @@ class NativeSqliteFallbackWriter internal constructor(
             db.rawQuery(
                 """
                 SELECT write_micros FROM local_changes
-                WHERE entity_type = 'transaction' AND entity_sync_id = ? AND write_micros IS NOT NULL
+                WHERE entity_type = ? AND entity_sync_id = ? AND write_micros IS NOT NULL
                 ORDER BY id DESC LIMIT 1
                 """.trimIndent(),
-                arrayOf(entitySyncId),
+                arrayOf(entityType, entitySyncId),
             ).use { cursor ->
                 if (cursor.moveToFirst()) {
                     lastMicros = cursor.getLong(0)
@@ -464,7 +607,7 @@ class NativeSqliteFallbackWriter internal constructor(
             val writeMicros = if (nowMicros > lastMicros) nowMicros else lastMicros + 1L
 
             val changeValues = ContentValues().apply {
-                put("entity_type", "transaction")
+                put("entity_type", entityType)
                 put("entity_id", entityId)
                 put("entity_sync_id", entitySyncId)
                 put("ledger_id", ledgerId)
