@@ -17,6 +17,26 @@ object RegexTransactionParser {
         "(?:付款给|支付给|收款方|收款商户|收款人|商户名称|商家名称|实付款|实付|消费|支出|扣款|自动扣款|免密支付|代扣|快捷支付|POS消费|银联消费)",
     )
     private val REFUND_PATTERN = Regex("(?:退款|退回|退货|返现)")
+    private val EXPLICIT_TRANSFER_FROM_TO_REGEX = Regex(
+        "从\\s*([^，。；;\\n]{2,20}?)\\s*(?:转出|转账|转|划转|充值|提现)\\s*[¥￥$]?\\s*[0-9,.]+\\s*元?\\s*(?:到|至|转入|进入)\\s*([^，。；;\\n]{2,20})",
+    )
+    private val WALLET_MOVE_REGEX = Regex(
+        "(微信零钱|零钱通|零钱|余额宝|余利宝|支付宝余额|支付宝|账户余额|储蓄卡|借记卡|银行卡|[\\u4e00-\\u9fa5]{2,8}银行(?:[\\u4e00-\\u9fa5]{0,4}卡)?(?:[（(]?(?:尾号)?\\d{4}[)）]?)?)\\s*(?:充值|转入|转出|提现)(?:到|至)?\\s*(微信零钱|零钱通|零钱|余额宝|余利宝|支付宝余额|支付宝|账户余额|储蓄卡|借记卡|银行卡|[\\u4e00-\\u9fa5]{2,8}银行(?:[\\u4e00-\\u9fa5]{0,4}卡)?(?:[（(]?(?:尾号)?\\d{4}[)）]?)?)",
+    )
+    private val WITHDRAW_TO_REGEX = Regex(
+        "提现(?:成功|到账)?[^\\n]{0,20}?(?:到账银行卡|到账|至|到)\\s*([^\\s，。；;\\n]{2,24})",
+    )
+    private val CREDIT_REPAYMENT_REGEX = Regex(
+        "(?:([^\\s，。；;\\n]{2,16}?信用卡|花呗|京东白条|白条)\\s*(?:自动)?还款|(?:信用卡|花呗|京东白条|白条)\\s*(?:自动)?还款|还款(?:成功|到账)?\\s*(?:至|到)\\s*([^\\s，。；;\\n]{2,24}))",
+    )
+    private val FUND_IN_OUT_REGEX = Regex(
+        "(?:从\\s*([^\\s，。；;\\n]{2,20}?)\\s*)?转入\\s*(余额宝|零钱通|余利宝)|(余额宝|零钱通|余利宝)\\s*转出(?:到|至)?\\s*([^\\s，。；;\\n]{2,20})?",
+    )
+    private val WALLET_TOPUP_REGEX = Regex("(?:微信零钱|零钱|支付宝|账户余额)\\s*充值")
+    private val SELF_TRANSFER_REGEX = Regex("(?:本人账户互转|同名账户互转|本人卡互转|跨行转入本人账户)")
+    private val ACCOUNT_TARGET_HINT_REGEX = Regex(
+        "(?:微信零钱|零钱通|零钱|余额宝|余利宝|支付宝|花呗|京东白条|白条|储蓄卡|借记卡|信用卡|银行卡|[\\u4e00-\\u9fa5]{2,8}银行)",
+    )
 
     private val LABELED_MERCHANT_KEYS = listOf(
         "收款方",
@@ -45,7 +65,17 @@ object RegexTransactionParser {
         "扣款账户",
         "支付账户",
         "付款账户",
+        "转出账户",
         "交易卡号",
+    )
+    private val LABELED_TO_ACCOUNT_KEYS = listOf(
+        "转入账户",
+        "收款账户",
+        "到账账户",
+        "到账银行卡",
+        "收款卡号",
+        "转至",
+        "转入",
     )
 
     private val SAME_LINE_MERCHANT_REGEX = Regex(
@@ -56,6 +86,9 @@ object RegexTransactionParser {
     )
     private val SAME_LINE_ACCOUNT_REGEX = Regex(
         "(?:${LABELED_ACCOUNT_KEYS.joinToString("|")})\\s*[:：]\\s*([^\\n]+)",
+    )
+    private val SAME_LINE_TO_ACCOUNT_REGEX = Regex(
+        "(?:${LABELED_TO_ACCOUNT_KEYS.joinToString("|")})\\s*[:：]\\s*([^\\n]+)",
     )
 
     private val SENTENCE_TO_MERCHANT_REGEX = Regex(
@@ -295,11 +328,35 @@ object RegexTransactionParser {
         "理财" to listOf("利息", "分红", "收益", "理财"),
     )
 
+    private val TAG_KEYWORD_RULES: List<Pair<String, List<String>>> = listOf(
+        "瑞幸" to listOf("瑞幸", "luckin"),
+        "星巴克" to listOf("星巴克", "starbucks"),
+        "麦当劳" to listOf("麦当劳", "mcdonald"),
+        "肯德基" to listOf("肯德基", "kfc"),
+        "美团" to listOf("美团"),
+        "饿了么" to listOf("饿了么"),
+        "淘宝" to listOf("淘宝", "天猫"),
+        "京东" to listOf("京东"),
+        "拼多多" to listOf("拼多多"),
+        "盒马" to listOf("盒马"),
+        "山姆" to listOf("山姆"),
+        "Costco" to listOf("costco"),
+        "外卖" to listOf("外卖"),
+        "网购" to listOf("网购", "商城", "旗舰店"),
+        "出差" to listOf("出差", "差旅", "高铁", "火车票", "机票"),
+        "旅游" to listOf("旅游", "景点", "酒店", "民宿"),
+        "报销" to listOf("报销"),
+        "已退款" to listOf("退款成功", "已退款", "退款到账"),
+        "自动扣款" to listOf("自动扣款", "免密支付", "代扣"),
+    )
+
     fun parse(
         rawText: String,
         packageName: String = "",
         title: String? = null,
         customRules: List<CustomCaptureRule> = emptyList(),
+        knownTags: List<String> = emptyList(),
+        autoTagsEnabled: Boolean = true,
     ): ParsedTransaction {
         val rawCombined = buildCombinedText(rawText, title)
         if (rawCombined.isBlank()) {
@@ -318,18 +375,43 @@ object RegexTransactionParser {
             ?: CaptureEventBus.extractPrimaryAmountCents(combinedText)
         val amount = amountCents?.let { it / 100.0 } ?: 0.0
         val parsedAccount = extractAccountHint(combinedText, lines, packageName)
-        val accountHint = parsedAccount.ifBlank {
-            matchingRules.firstNotNullOfOrNull { it.accountHint.trim().ifBlank { null } }.orEmpty()
+        val ruleAccount = matchingRules.firstNotNullOfOrNull {
+            it.accountHint.trim().ifBlank { null }
+        }.orEmpty()
+        val transferAccounts = if (type == ParsedTransaction.TYPE_TRANSFER) {
+            extractTransferAccounts(combinedText, lines, packageName, parsedAccount.ifBlank { ruleAccount })
+        } else {
+            null
         }
+        val accountHint = transferAccounts?.first?.ifBlank { null }
+            ?: parsedAccount.ifBlank { ruleAccount }
+        val toAccountHint = transferAccounts?.second.orEmpty()
         val customMerchant = CustomCaptureRule.extractMerchant(combinedText, matchingRules)?.let { extracted ->
             cleanMerchant(extracted).ifBlank { extracted }
         }
-        val merchant = customMerchant ?: extractMerchant(combinedText, lines, type)
-        val categoryHint = resolveCategoryHint(type, merchant, combinedText)
+        val merchant = if (type == ParsedTransaction.TYPE_TRANSFER) {
+            customMerchant ?: buildTransferLabel(combinedText, accountHint, toAccountHint)
+        } else {
+            customMerchant ?: extractMerchant(combinedText, lines, type)
+        }
+        val categoryHint = if (type == ParsedTransaction.TYPE_TRANSFER) {
+            ParsedTransaction.TRANSFER_CATEGORY
+        } else {
+            resolveCategoryHint(type, merchant, combinedText)
+        }
         val note = merchant.ifBlank { title?.trim().orEmpty().take(20) }
+        val tags = extractTags(
+            merchant = merchant,
+            fullText = combinedText,
+            knownTags = knownTags,
+            autoTagsEnabled = autoTagsEnabled,
+        )
 
         val confidence = when {
             amountCents == null || amountCents <= 0L -> CONFIDENCE_NONE
+            type == ParsedTransaction.TYPE_TRANSFER &&
+                accountHint.isNotBlank() &&
+                toAccountHint.isNotBlank() -> CONFIDENCE_COMPLETE
             merchant.isNotBlank() && merchant !in GENERIC_MERCHANT_PLACEHOLDERS -> CONFIDENCE_COMPLETE
             else -> CONFIDENCE_PARTIAL
         }
@@ -339,8 +421,10 @@ object RegexTransactionParser {
             amount = amount,
             merchant = merchant,
             accountHint = accountHint,
+            toAccountHint = toAccountHint,
             categoryHint = categoryHint,
             note = note,
+            tags = tags,
             confidence = confidence,
         )
     }
@@ -349,6 +433,9 @@ object RegexTransactionParser {
         if (REFUND_PATTERN.containsMatchIn(text)) {
             return ParsedTransaction.TYPE_INCOME
         }
+        if (isInternalTransfer(text)) {
+            return ParsedTransaction.TYPE_TRANSFER
+        }
         val hasIncome = INCOME_PATTERN.containsMatchIn(text)
         val hasStrongExpense = EXPENSE_STRONG_PATTERN.containsMatchIn(text)
         return if (hasIncome && !hasStrongExpense) {
@@ -356,6 +443,166 @@ object RegexTransactionParser {
         } else {
             ParsedTransaction.TYPE_EXPENSE
         }
+    }
+
+    private fun isInternalTransfer(text: String): Boolean {
+        EXPLICIT_TRANSFER_FROM_TO_REGEX.find(text)?.let { match ->
+            val from = match.groupValues[1]
+            val to = match.groupValues[2]
+            if (ACCOUNT_TARGET_HINT_REGEX.containsMatchIn(from) ||
+                ACCOUNT_TARGET_HINT_REGEX.containsMatchIn(to)
+            ) {
+                return true
+            }
+        }
+        if (WALLET_MOVE_REGEX.containsMatchIn(text)) return true
+        if (WITHDRAW_TO_REGEX.containsMatchIn(text)) return true
+        if (CREDIT_REPAYMENT_REGEX.containsMatchIn(text)) return true
+        if (FUND_IN_OUT_REGEX.containsMatchIn(text)) return true
+        if (WALLET_TOPUP_REGEX.containsMatchIn(text)) return true
+        if (SELF_TRANSFER_REGEX.containsMatchIn(text)) return true
+        if ((text.contains("转账") || text.contains("转出") || text.contains("划转")) &&
+            SAME_LINE_TO_ACCOUNT_REGEX.containsMatchIn(text)
+        ) {
+            return true
+        }
+        return false
+    }
+
+    internal fun extractTransferAccounts(
+        text: String,
+        lines: List<String>,
+        packageName: String,
+        fallbackFrom: String,
+    ): Pair<String, String> {
+        var from = ""
+        var to = ""
+
+        EXPLICIT_TRANSFER_FROM_TO_REGEX.find(text)?.let { m ->
+            from = cleanAccountLabel(m.groupValues[1], packageName)
+            to = cleanAccountLabel(m.groupValues[2], packageName)
+        }
+
+        if (from.isEmpty() && to.isEmpty()) {
+            WALLET_MOVE_REGEX.find(text)?.let { m ->
+                from = cleanAccountLabel(m.groupValues[1], packageName)
+                to = cleanAccountLabel(m.groupValues[2], packageName)
+            }
+        }
+
+        if (from.isEmpty() && to.isEmpty()) {
+            FUND_IN_OUT_REGEX.find(text)?.let { m ->
+                val inFrom = m.groupValues[1]
+                val inFund = m.groupValues[2]
+                val outFund = m.groupValues[3]
+                val outTo = m.groupValues[4]
+                if (inFund.isNotEmpty()) {
+                    from = cleanAccountLabel(inFrom, packageName).ifEmpty { fallbackFrom }
+                    to = cleanAccountLabel(inFund, packageName)
+                } else if (outFund.isNotEmpty()) {
+                    from = cleanAccountLabel(outFund, packageName)
+                    to = cleanAccountLabel(outTo, packageName).ifEmpty {
+                        packageDefaultAccount(packageName)
+                    }
+                }
+            }
+        }
+
+        if (to.isEmpty()) {
+            WITHDRAW_TO_REGEX.find(text)?.let { m ->
+                to = cleanAccountLabel(m.groupValues[1], packageName)
+            }
+        }
+
+        if (to.isEmpty()) {
+            CREDIT_REPAYMENT_REGEX.find(text)?.let { m ->
+                val target = m.groupValues[1].ifBlank { m.groupValues[2] }
+                to = cleanAccountLabel(target, packageName).ifEmpty {
+                    when {
+                        text.contains("花呗") -> "花呗"
+                        text.contains("白条") -> "白条"
+                        else -> "信用卡"
+                    }
+                }
+            }
+        }
+
+        if (to.isEmpty() && WALLET_TOPUP_REGEX.containsMatchIn(text)) {
+            to = when {
+                text.contains("零钱") -> "微信"
+                text.contains("支付宝") -> "支付宝"
+                else -> packageDefaultAccount(packageName)
+            }
+        }
+
+        if (to.isEmpty()) {
+            to = extractLabeledValue(text, lines, SAME_LINE_TO_ACCOUNT_REGEX, LABELED_TO_ACCOUNT_KEYS)
+                ?.let { cleanAccountLabel(it, packageName) }
+                .orEmpty()
+        }
+
+        val pkgDefault = packageDefaultAccount(packageName)
+        val candidateFrom = when {
+            from.isNotBlank() -> from
+            fallbackFrom.isNotBlank() && !fallbackFrom.equals(to, ignoreCase = true) -> fallbackFrom
+            pkgDefault.isNotBlank() && !pkgDefault.equals(to, ignoreCase = true) -> pkgDefault
+            else -> ""
+        }
+        val resolvedTo = if (to.equals(candidateFrom, ignoreCase = true)) "" else to
+        return candidateFrom to resolvedTo
+    }
+
+    private fun packageDefaultAccount(packageName: String): String = when (packageName) {
+        "com.tencent.mm" -> "微信"
+        "com.eg.android.AlipayGphone" -> "支付宝"
+        "com.unionpay" -> "云闪付"
+        "com.sankuai.meituan" -> "美团"
+        "com.jingdong.app.mall" -> "京东"
+        else -> ""
+    }
+
+    private fun buildTransferLabel(
+        text: String,
+        fromAccount: String,
+        toAccount: String,
+    ): String {
+        if (fromAccount.isNotBlank() && toAccount.isNotBlank()) {
+            return "$fromAccount → $toAccount"
+        }
+        return when {
+            text.contains("还款") -> "信用卡还款"
+            text.contains("提现") -> "余额提现"
+            text.contains("充值") -> "账户充值"
+            else -> "账户转账"
+        }
+    }
+
+    internal fun extractTags(
+        merchant: String,
+        fullText: String,
+        knownTags: List<String> = emptyList(),
+        autoTagsEnabled: Boolean = true,
+    ): List<String> {
+        if (!autoTagsEnabled) return emptyList()
+        val result = LinkedHashSet<String>()
+        val probe = "$merchant\n$fullText".lowercase()
+
+        for (tag in knownTags.sortedByDescending { it.length }) {
+            val clean = tag.trim()
+            if (clean.length < 2) continue
+            if (probe.contains(clean.lowercase())) {
+                result.add(clean)
+                if (result.size >= 3) return result.toList()
+            }
+        }
+
+        for ((tagName, keywords) in TAG_KEYWORD_RULES) {
+            if (keywords.any { probe.contains(it.lowercase()) }) {
+                result.add(tagName)
+                if (result.size >= 3) return result.toList()
+            }
+        }
+        return result.toList()
     }
 
     internal fun extractAccountHint(
@@ -543,7 +790,8 @@ object RegexTransactionParser {
         val trimmed = value.trim().trimEnd(':', '：')
         return trimmed in LABELED_MERCHANT_KEYS ||
             trimmed in LABELED_INCOME_KEYS ||
-            trimmed in LABELED_ACCOUNT_KEYS
+            trimmed in LABELED_ACCOUNT_KEYS ||
+            trimmed in LABELED_TO_ACCOUNT_KEYS
     }
 
     private fun extractPositionalMerchant(lines: List<String>): String {
@@ -604,7 +852,7 @@ object RegexTransactionParser {
         val cleaned = raw.trim().trimEnd('>', ' ').replace("(默认)", "").replace("（默认）", "").trim()
         if (cleaned.isEmpty()) return ""
         if (cleaned == "零钱" || cleaned == "微信零钱") return "微信"
-        if (cleaned == "账户余额" && packageName == "com.eg.android.AlipayGphone") return "支付宝"
+        if (cleaned == "支付宝余额" || (cleaned == "账户余额" && packageName == "com.eg.android.AlipayGphone")) return "支付宝"
         if (cleaned == "京东白条") return "白条"
         BANK_INLINE_TAIL_REGEX.find(cleaned)?.let { m ->
             return buildBankHint(m.groupValues[1], m.groupValues[2], m.groupValues[3])
