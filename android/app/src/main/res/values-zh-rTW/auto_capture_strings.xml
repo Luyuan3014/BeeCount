@@ -8,4 +8,19 @@
     <string name="auto_capture_overlay_manual_short">待確認</string>
     <string name="auto_capture_overlay_discard">丟棄</string>
     <string name="auto_capture_overlay_confirm">確認記帳</string>
+    <string name="auto_capture_overlay_type_expense">支出</string>
+    <string name="auto_capture_overlay_type_income">收入</string>
+    <string name="auto_capture_overlay_type_transfer">轉帳</string>
+    <string name="auto_capture_overlay_from_prefix">出:%1$s</string>
+    <string name="auto_capture_overlay_to_prefix">入:%1$s</string>
+    <string name="auto_capture_overlay_to_account_unset">轉入帳戶</string>
+    <string name="auto_capture_overlay_tag_add">+標籤</string>
+    <string name="auto_capture_overlay_tag_done">完成</string>
+    <string name="auto_capture_overlay_edit">編輯</string>
+    <string name="auto_capture_overlay_full_editor">完整記帳</string>
+    <string name="auto_capture_overlay_apply">套用</string>
+    <string name="auto_capture_overlay_cancel">取消</string>
+    <string name="auto_capture_overlay_amount_hint">金額</string>
+    <string name="auto_capture_overlay_note_hint">商戶或備註</string>
+    <string name="auto_capture_overlay_amount_invalid">請輸入大於 0 的有效金額</string>
 </resources>

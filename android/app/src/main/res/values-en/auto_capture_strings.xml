@@ -8,4 +8,19 @@
     <string name="auto_capture_overlay_manual_short">Confirm</string>
     <string name="auto_capture_overlay_discard">Discard</string>
     <string name="auto_capture_overlay_confirm">Save</string>
+    <string name="auto_capture_overlay_type_expense">Expense</string>
+    <string name="auto_capture_overlay_type_income">Income</string>
+    <string name="auto_capture_overlay_type_transfer">Transfer</string>
+    <string name="auto_capture_overlay_from_prefix">From:%1$s</string>
+    <string name="auto_capture_overlay_to_prefix">To:%1$s</string>
+    <string name="auto_capture_overlay_to_account_unset">To account</string>
+    <string name="auto_capture_overlay_tag_add">+Tag</string>
+    <string name="auto_capture_overlay_tag_done">Done</string>
+    <string name="auto_capture_overlay_edit">Edit</string>
+    <string name="auto_capture_overlay_full_editor">Full Edit</string>
+    <string name="auto_capture_overlay_apply">Apply</string>
+    <string name="auto_capture_overlay_cancel">Cancel</string>
+    <string name="auto_capture_overlay_amount_hint">Amount</string>
+    <string name="auto_capture_overlay_note_hint">Merchant or note</string>
+    <string name="auto_capture_overlay_amount_invalid">Enter a valid amount &gt; 0</string>
 </resources>

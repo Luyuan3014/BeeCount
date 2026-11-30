@@ -8,4 +8,19 @@
     <string name="auto_capture_overlay_manual_short">待确认</string>
     <string name="auto_capture_overlay_discard">丢弃</string>
     <string name="auto_capture_overlay_confirm">确认记账</string>
+    <string name="auto_capture_overlay_type_expense">支出</string>
+    <string name="auto_capture_overlay_type_income">收入</string>
+    <string name="auto_capture_overlay_type_transfer">转账</string>
+    <string name="auto_capture_overlay_from_prefix">出:%1$s</string>
+    <string name="auto_capture_overlay_to_prefix">入:%1$s</string>
+    <string name="auto_capture_overlay_to_account_unset">转入账户</string>
+    <string name="auto_capture_overlay_tag_add">+标签</string>
+    <string name="auto_capture_overlay_tag_done">完成</string>
+    <string name="auto_capture_overlay_edit">编辑</string>
+    <string name="auto_capture_overlay_full_editor">完整记账</string>
+    <string name="auto_capture_overlay_apply">应用</string>
+    <string name="auto_capture_overlay_cancel">取消</string>
+    <string name="auto_capture_overlay_amount_hint">金额</string>
+    <string name="auto_capture_overlay_note_hint">商户或备注</string>
+    <string name="auto_capture_overlay_amount_invalid">请输入大于 0 的有效金额</string>
 </resources>

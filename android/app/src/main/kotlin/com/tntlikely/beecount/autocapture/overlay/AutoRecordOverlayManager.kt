@@ -26,11 +26,15 @@ import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.tntlikely.beecount.R
+import com.tntlikely.beecount.autocapture.AutoCaptureSettings
 import com.tntlikely.beecount.autocapture.capture.CaptureEventBus
 import com.tntlikely.beecount.autocapture.capture.SlidingWindowCaptureBus
 import com.tntlikely.beecount.autocapture.parser.ParsedTransaction
@@ -48,8 +52,11 @@ enum class OverlayState {
 
 internal enum class PickerMode {
     NONE,
+    TYPE,
     CATEGORY,
     ACCOUNT,
+    TO_ACCOUNT,
+    TAGS,
 }
 
 internal interface OverlayWindowHost {
@@ -138,14 +145,31 @@ internal object OverlayPresentationHelper {
     val DEFAULT_ACCOUNTS = listOf(
         "微信", "支付宝", "花呗", "银行卡", "现金",
     )
+    val DEFAULT_TAGS = listOf(
+        "日常", "外卖", "网购", "出差", "报销",
+    )
 
     fun formatSignedAmount(type: String, amount: Double): String {
         val safeAmount = abs(amount)
-        val sign = if (type == ParsedTransaction.TYPE_INCOME) "+" else "-"
+        val sign = when (type) {
+            ParsedTransaction.TYPE_INCOME -> "+"
+            ParsedTransaction.TYPE_TRANSFER -> ""
+            else -> "-"
+        }
         return String.format(Locale.US, "%s¥%.2f", sign, safeAmount)
     }
 
-    fun categoryBadgeSymbol(category: String): String = when {
+    fun formatTagChipLabel(tags: List<String>, addLabel: String): String {
+        return when (tags.size) {
+            0 -> addLabel
+            1 -> "#${tags[0]}"
+            2 -> "#${tags[0]} #${tags[1]}"
+            else -> "#${tags[0]} +${tags.size - 1}"
+        }
+    }
+
+    fun categoryBadgeSymbol(category: String, type: String = ParsedTransaction.TYPE_EXPENSE): String = when {
+        type == ParsedTransaction.TYPE_TRANSFER -> "⇄"
         category.contains("餐") || category.contains("咖啡") || category.contains("饮") -> "☕"
         category.contains("交通") || category.contains("打车") || category.contains("出行") -> "🚕"
         category.contains("购物") -> "🛍"
@@ -266,6 +290,9 @@ private data class OverlayPalette(
     val confirmText: Int,
     val expenseAmount: Int,
     val incomeAmount: Int,
+    val transferAmount: Int,
+    val inputBackground: Int,
+    val errorText: Int,
 ) {
     companion object {
         fun forMode(isDark: Boolean): OverlayPalette {
@@ -290,6 +317,9 @@ private data class OverlayPalette(
                     confirmText = Color.parseColor("#1F1A00"),
                     expenseAmount = Color.parseColor("#F87171"),
                     incomeAmount = Color.parseColor("#34D399"),
+                    transferAmount = Color.parseColor("#60A5FA"),
+                    inputBackground = Color.parseColor("#252529"),
+                    errorText = Color.parseColor("#F87171"),
                 )
             } else {
                 OverlayPalette(
@@ -312,6 +342,9 @@ private data class OverlayPalette(
                     confirmText = Color.parseColor("#1F1A00"),
                     expenseAmount = Color.parseColor("#EF4444"),
                     incomeAmount = Color.parseColor("#22C55E"),
+                    transferAmount = Color.parseColor("#2563EB"),
+                    inputBackground = Color.parseColor("#F9FAFB"),
+                    errorText = Color.parseColor("#EF4444"),
                 )
             }
         }
@@ -451,6 +484,9 @@ class AutoRecordOverlayManager internal constructor(
     @Volatile
     var onDismiss: ((reason: String) -> Unit)? = null
 
+    @Volatile
+    var onOpenFullEditor: ((ParsedTransaction) -> Unit)? = null
+
     internal var nightModeOverride: Boolean? = null
 
     private var activeContainer: SwipeDismissContainer? = null
@@ -458,6 +494,7 @@ class AutoRecordOverlayManager internal constructor(
     private var activeCardWidthPx: Int = 0
     private var activePalette: OverlayPalette = OverlayPalette.forMode(false)
     private var activePickerMode: PickerMode = PickerMode.NONE
+    private var isInlineEditorOpen: Boolean = false
     private var activeSessionId: Long = 0L
 
     private var countdownStartUptimeMs: Long = 0L
@@ -467,16 +504,29 @@ class AutoRecordOverlayManager internal constructor(
     private var cardRoot: LinearLayout? = null
     private var categoryBadge: TextView? = null
     private var merchantView: TextView? = null
+    private var chipsScroll: HorizontalScrollView? = null
+    private var typeChip: TextView? = null
     private var categoryChip: TextView? = null
     private var accountChip: TextView? = null
+    private var toAccountChip: TextView? = null
+    private var tagChip: TextView? = null
     private var amountView: TextView? = null
     private var statusHintView: TextView? = null
     private var pickerDivider: View? = null
     private var pickerScroll: HorizontalScrollView? = null
     private var pickerContainer: LinearLayout? = null
+    private var editorDivider: View? = null
+    private var editorPanel: LinearLayout? = null
+    private var editAmountInput: EditText? = null
+    private var editNoteInput: EditText? = null
+    private var editorErrorView: TextView? = null
+    private var editorSpacer: View? = null
+    private var cancelEditBtn: TextView? = null
+    private var applyEditBtn: TextView? = null
     private var manualDivider: View? = null
     private var manualActions: LinearLayout? = null
-    private var manualHintView: TextView? = null
+    private var editBtn: TextView? = null
+    private var fullEditorBtn: TextView? = null
     private var discardBtn: TextView? = null
     private var confirmBtn: TextView? = null
     private var progressTrack: FrameLayout? = null
@@ -566,6 +616,7 @@ class AutoRecordOverlayManager internal constructor(
         val sessionId = activeSessionId
         currentTransaction = transaction
         activePickerMode = PickerMode.NONE
+        isInlineEditorOpen = false
 
         val isDark = nightModeOverride ?: isSystemNightMode()
         val palette = OverlayPalette.forMode(isDark)
@@ -578,7 +629,11 @@ class AutoRecordOverlayManager internal constructor(
 
         val container = SwipeDismissContainer(
             context = appContext,
-            shouldIgnoreSwipeAt = { rawX, rawY -> isTouchInsidePickerScroll(rawX, rawY) },
+            shouldIgnoreSwipeAt = { rawX, rawY ->
+                isTouchInsideView(pickerScroll, rawX, rawY) ||
+                    isTouchInsideView(chipsScroll, rawX, rawY) ||
+                    isTouchInsideView(editorPanel, rawX, rawY)
+            },
             onTouchDown = { pauseCountdown("touch_card") },
             onSwipeMove = { dx -> handleSwipeMove(dx) },
             onSwipeRelease = { dx, velocityX -> handleSwipeRelease(dx, velocityX, sessionId) },
@@ -659,7 +714,8 @@ class AutoRecordOverlayManager internal constructor(
         logOverlay(
             "shown dark=$isDark type=${transaction.type} amount=${transaction.amount} " +
                 "merchant=\"${transaction.merchant}\" category=\"${transaction.categoryHint}\" " +
-                "account=\"${transaction.accountHint}\"",
+                "account=\"${transaction.accountHint}\" toAccount=\"${transaction.toAccountHint}\" " +
+                "tags=${transaction.tags}",
         )
         return true
     }
@@ -668,16 +724,29 @@ class AutoRecordOverlayManager internal constructor(
         cardRoot = root.findViewById(R.id.overlay_card_root)
         categoryBadge = root.findViewById(R.id.overlay_category_badge)
         merchantView = root.findViewById(R.id.overlay_merchant)
+        chipsScroll = root.findViewById(R.id.overlay_chips_scroll)
+        typeChip = root.findViewById(R.id.overlay_type_chip)
         categoryChip = root.findViewById(R.id.overlay_category_chip)
         accountChip = root.findViewById(R.id.overlay_account_chip)
+        toAccountChip = root.findViewById(R.id.overlay_to_account_chip)
+        tagChip = root.findViewById(R.id.overlay_tag_chip)
         amountView = root.findViewById(R.id.overlay_amount)
         statusHintView = root.findViewById(R.id.overlay_status_hint)
         pickerDivider = root.findViewById(R.id.overlay_picker_divider)
         pickerScroll = root.findViewById(R.id.overlay_picker_scroll)
         pickerContainer = root.findViewById(R.id.overlay_picker_container)
+        editorDivider = root.findViewById(R.id.overlay_editor_divider)
+        editorPanel = root.findViewById(R.id.overlay_editor_panel)
+        editAmountInput = root.findViewById(R.id.overlay_edit_amount)
+        editNoteInput = root.findViewById(R.id.overlay_edit_note)
+        editorErrorView = root.findViewById(R.id.overlay_editor_error)
+        editorSpacer = root.findViewById(R.id.overlay_editor_spacer)
+        cancelEditBtn = root.findViewById(R.id.overlay_btn_cancel_edit)
+        applyEditBtn = root.findViewById(R.id.overlay_btn_apply_edit)
         manualDivider = root.findViewById(R.id.overlay_manual_divider)
         manualActions = root.findViewById(R.id.overlay_manual_actions)
-        manualHintView = root.findViewById(R.id.overlay_manual_hint)
+        editBtn = root.findViewById(R.id.overlay_btn_edit)
+        fullEditorBtn = root.findViewById(R.id.overlay_btn_full_editor)
         discardBtn = root.findViewById(R.id.overlay_btn_discard)
         confirmBtn = root.findViewById(R.id.overlay_btn_confirm)
         progressTrack = root.findViewById(R.id.overlay_progress_track)
@@ -688,16 +757,29 @@ class AutoRecordOverlayManager internal constructor(
         cardRoot = null
         categoryBadge = null
         merchantView = null
+        chipsScroll = null
+        typeChip = null
         categoryChip = null
         accountChip = null
+        toAccountChip = null
+        tagChip = null
         amountView = null
         statusHintView = null
         pickerDivider = null
         pickerScroll = null
         pickerContainer = null
+        editorDivider = null
+        editorPanel = null
+        editAmountInput = null
+        editNoteInput = null
+        editorErrorView = null
+        editorSpacer = null
+        cancelEditBtn = null
+        applyEditBtn = null
         manualDivider = null
         manualActions = null
-        manualHintView = null
+        editBtn = null
+        fullEditorBtn = null
         discardBtn = null
         confirmBtn = null
         progressTrack = null
@@ -724,54 +806,105 @@ class AutoRecordOverlayManager internal constructor(
         merchantView?.setTextColor(palette.textPrimary)
         statusHintView?.setTextColor(palette.textSecondary)
         pickerDivider?.setBackgroundColor(palette.divider)
+        editorDivider?.setBackgroundColor(palette.divider)
         manualDivider?.setBackgroundColor(palette.divider)
-        manualHintView?.setTextColor(palette.textSecondary)
+        editorErrorView?.setTextColor(palette.errorText)
 
-        discardBtn?.apply {
-            setTextColor(palette.chipText)
-            background = pillDrawable(palette.chipBackground, palette.chipBorder)
+        fun makeInputDrawable() = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpF(10f)
+            setColor(palette.inputBackground)
+            setStroke(dp(1), palette.chipBorder)
         }
-        confirmBtn?.apply {
-            setTextColor(palette.confirmText)
-            background = pillDrawable(palette.accentHoney, palette.accentHoney)
+        editAmountInput?.apply {
+            setTextColor(palette.textPrimary)
+            setHintTextColor(palette.textSecondary)
+            background = makeInputDrawable()
+        }
+        editNoteInput?.apply {
+            setTextColor(palette.textPrimary)
+            setHintTextColor(palette.textSecondary)
+            background = makeInputDrawable()
+        }
+
+        listOf(editBtn, fullEditorBtn, discardBtn, cancelEditBtn).forEach { btn ->
+            btn?.apply {
+                setTextColor(palette.chipText)
+                background = pillDrawable(palette.chipBackground, palette.chipBorder)
+            }
+        }
+        listOf(confirmBtn, applyEditBtn).forEach { btn ->
+            btn?.apply {
+                setTextColor(palette.confirmText)
+                background = pillDrawable(palette.accentHoney, palette.accentHoney)
+            }
         }
         progressTrack?.setBackgroundColor(palette.trackBackground)
         progressFill?.setBackgroundColor(palette.accentHoney)
     }
 
     private fun bindTransactionViews(transaction: ParsedTransaction) {
+        val isTransfer = transaction.type == ParsedTransaction.TYPE_TRANSFER
         val category = transaction.categoryHint.ifBlank { ParsedTransaction.DEFAULT_CATEGORY }
         val account = transaction.accountHint.ifBlank { DEFAULT_ACCOUNT_LABEL }
-        val merchant = transaction.merchant.ifBlank { category }
+        val toAccount = transaction.toAccountHint.ifBlank {
+            appContext.getString(R.string.auto_capture_overlay_to_account_unset)
+        }
+        val merchant = transaction.note.ifBlank { transaction.merchant }.ifBlank {
+            if (isTransfer) {
+                appContext.getString(R.string.auto_capture_overlay_type_transfer)
+            } else {
+                category
+            }
+        }
 
-        categoryBadge?.text = OverlayPresentationHelper.categoryBadgeSymbol(category)
+        categoryBadge?.text = OverlayPresentationHelper.categoryBadgeSymbol(category, transaction.type)
         merchantView?.text = merchant
-        categoryChip?.text = "$category ▾"
-        accountChip?.text = "$account ▾"
+        typeChip?.text = "${localizedTypeLabel(transaction.type)} ▾"
+
+        categoryChip?.apply {
+            visibility = if (isTransfer) View.GONE else View.VISIBLE
+            text = "$category ▾"
+        }
+        accountChip?.text = if (isTransfer) {
+            appContext.getString(R.string.auto_capture_overlay_from_prefix, account) + " ▾"
+        } else {
+            "$account ▾"
+        }
+        toAccountChip?.apply {
+            visibility = if (isTransfer) View.VISIBLE else View.GONE
+            text = appContext.getString(R.string.auto_capture_overlay_to_prefix, toAccount) + " ▾"
+        }
+        tagChip?.text = OverlayPresentationHelper.formatTagChipLabel(
+            transaction.tags,
+            appContext.getString(R.string.auto_capture_overlay_tag_add),
+        )
         amountView?.apply {
             text = OverlayPresentationHelper.formatSignedAmount(transaction.type, transaction.amount)
             setTextColor(
-                if (transaction.type == ParsedTransaction.TYPE_INCOME) {
-                    activePalette.incomeAmount
-                } else {
-                    activePalette.expenseAmount
+                when (transaction.type) {
+                    ParsedTransaction.TYPE_INCOME -> activePalette.incomeAmount
+                    ParsedTransaction.TYPE_TRANSFER -> activePalette.transferAmount
+                    else -> activePalette.expenseAmount
                 },
             )
         }
-        styleHeaderChips()
+        styleHeaderChips(transaction)
     }
 
-    private fun styleHeaderChips() {
-        categoryChip?.apply {
-            val selected = activePickerMode == PickerMode.CATEGORY
-            setTextColor(if (selected) activePalette.activeChipText else activePalette.chipText)
-            background = pillDrawable(
-                if (selected) activePalette.activeChipBackground else activePalette.chipBackground,
-                if (selected) activePalette.activeChipBorder else activePalette.chipBorder,
-            )
-        }
-        accountChip?.apply {
-            val selected = activePickerMode == PickerMode.ACCOUNT
+    private fun styleHeaderChips(transaction: ParsedTransaction = currentTransaction ?: ParsedTransaction()) {
+        styleHeaderChip(typeChip, activePickerMode == PickerMode.TYPE)
+        styleHeaderChip(categoryChip, activePickerMode == PickerMode.CATEGORY)
+        styleHeaderChip(accountChip, activePickerMode == PickerMode.ACCOUNT)
+        styleHeaderChip(toAccountChip, activePickerMode == PickerMode.TO_ACCOUNT)
+        styleHeaderChip(
+            tagChip,
+            activePickerMode == PickerMode.TAGS || transaction.tags.isNotEmpty(),
+        )
+    }
+
+    private fun styleHeaderChip(chip: TextView?, selected: Boolean) {
+        chip?.apply {
             setTextColor(if (selected) activePalette.activeChipText else activePalette.chipText)
             background = pillDrawable(
                 if (selected) activePalette.activeChipBackground else activePalette.chipBackground,
@@ -781,34 +914,151 @@ class AutoRecordOverlayManager internal constructor(
     }
 
     private fun wireClickListeners(sessionId: Long) {
-        categoryChip?.setOnClickListener {
+        typeChip?.setOnClickListener { togglePicker(sessionId, PickerMode.TYPE, "tap_type") }
+        categoryChip?.setOnClickListener { togglePicker(sessionId, PickerMode.CATEGORY, "tap_category") }
+        accountChip?.setOnClickListener { togglePicker(sessionId, PickerMode.ACCOUNT, "tap_account") }
+        toAccountChip?.setOnClickListener { togglePicker(sessionId, PickerMode.TO_ACCOUNT, "tap_to_account") }
+        tagChip?.setOnClickListener { togglePicker(sessionId, PickerMode.TAGS, "tap_tags") }
+        merchantView?.setOnClickListener {
             if (sessionId != activeSessionId || state == OverlayState.DISMISSING) return@setOnClickListener
-            pauseCountdown("tap_category")
-            activePickerMode = if (activePickerMode == PickerMode.CATEGORY) {
-                PickerMode.NONE
-            } else {
-                PickerMode.CATEGORY
-            }
-            renderPickerStrip()
+            pauseCountdown("tap_merchant")
+            openInlineEditor(focusAmount = false)
         }
-        accountChip?.setOnClickListener {
+        amountView?.setOnClickListener {
             if (sessionId != activeSessionId || state == OverlayState.DISMISSING) return@setOnClickListener
-            pauseCountdown("tap_account")
-            activePickerMode = if (activePickerMode == PickerMode.ACCOUNT) {
-                PickerMode.NONE
+            pauseCountdown("tap_amount")
+            openInlineEditor(focusAmount = true)
+        }
+        editBtn?.setOnClickListener {
+            if (sessionId != activeSessionId || state == OverlayState.DISMISSING) return@setOnClickListener
+            pauseCountdown("tap_edit")
+            if (isInlineEditorOpen) closeInlineEditor() else openInlineEditor(focusAmount = true)
+        }
+        cancelEditBtn?.setOnClickListener {
+            if (sessionId == activeSessionId) closeInlineEditor()
+        }
+        applyEditBtn?.setOnClickListener {
+            if (sessionId == activeSessionId) applyInlineEditAndClose()
+        }
+        editNoteInput?.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE && sessionId == activeSessionId) {
+                applyInlineEditAndClose()
+                true
             } else {
-                PickerMode.ACCOUNT
+                false
             }
-            renderPickerStrip()
+        }
+        fullEditorBtn?.setOnClickListener {
+            if (sessionId != activeSessionId) return@setOnClickListener
+            if (isInlineEditorOpen && !applyInlineEditAndClose()) return@setOnClickListener
+            openFullEditorInternal()
         }
         discardBtn?.setOnClickListener {
-            if (sessionId != activeSessionId) return@setOnClickListener
-            dismissInternal(reason = "manual_discard", notifyDismiss = true)
+            if (sessionId == activeSessionId) dismissInternal(reason = "manual_discard", notifyDismiss = true)
         }
         confirmBtn?.setOnClickListener {
             if (sessionId != activeSessionId) return@setOnClickListener
+            if (isInlineEditorOpen && !applyInlineEditAndClose()) return@setOnClickListener
             confirmInternal(auto = false)
         }
+    }
+
+    private fun togglePicker(sessionId: Long, mode: PickerMode, reason: String) {
+        if (sessionId != activeSessionId || state == OverlayState.DISMISSING) return
+        pauseCountdown(reason)
+        if (isInlineEditorOpen) closeInlineEditor()
+        activePickerMode = if (activePickerMode == mode) PickerMode.NONE else mode
+        renderPickerStrip()
+    }
+
+    private fun openInlineEditor(focusAmount: Boolean) {
+        val tx = currentTransaction ?: return
+        activePickerMode = PickerMode.NONE
+        renderPickerStrip()
+
+        isInlineEditorOpen = true
+        editAmountInput?.setText(String.format(Locale.US, "%.2f", abs(tx.amount)))
+        editNoteInput?.setText(tx.note.ifBlank { tx.merchant })
+        editorErrorView?.visibility = View.GONE
+        editorSpacer?.visibility = View.VISIBLE
+        editorDivider?.visibility = View.VISIBLE
+        editorPanel?.visibility = View.VISIBLE
+
+        setWindowFocusable(true)
+        val target = if (focusAmount) editAmountInput else editNoteInput
+        target?.let { field ->
+            field.requestFocus()
+            field.setSelection(field.text?.length ?: 0)
+            field.post {
+                val imm = appContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                try {
+                    imm?.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    private fun closeInlineEditor() {
+        hideKeyboardAndClearFocus()
+        isInlineEditorOpen = false
+        editorErrorView?.visibility = View.GONE
+        editorSpacer?.visibility = View.VISIBLE
+        editorDivider?.visibility = View.GONE
+        editorPanel?.visibility = View.GONE
+        setWindowFocusable(false)
+    }
+
+    private fun applyInlineEditAndClose(): Boolean {
+        val current = currentTransaction ?: return false
+        val rawAmount = editAmountInput?.text?.toString()?.trim().orEmpty()
+        val parsedAmount = rawAmount.toDoubleOrNull()
+        if (parsedAmount == null || !parsedAmount.isFinite() || parsedAmount <= 0.0) {
+            editorErrorView?.visibility = View.VISIBLE
+            editorSpacer?.visibility = View.GONE
+            return false
+        }
+
+        val rawNote = editNoteInput?.text?.toString()?.trim().orEmpty()
+        val updated = current.copy(
+            amount = parsedAmount,
+            merchant = rawNote,
+            note = rawNote,
+        )
+        currentTransaction = updated
+        closeInlineEditor()
+        bindTransactionViews(updated)
+        logOverlay("edited amount=${updated.amount} note=\"${updated.note}\"")
+        return true
+    }
+
+    private fun setWindowFocusable(focusable: Boolean) {
+        val container = activeContainer ?: return
+        val params = activeParams ?: return
+        val newFlags = if (focusable) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        if (newFlags != params.flags) {
+            params.flags = newFlags
+            windowHost.updateViewLayout(container, params)
+        }
+    }
+
+    private fun hideKeyboardAndClearFocus() {
+        val focused = editAmountInput?.takeIf { it.hasFocus() }
+            ?: editNoteInput?.takeIf { it.hasFocus() }
+        val token = focused?.windowToken ?: activeContainer?.windowToken
+        if (token != null) {
+            try {
+                val imm = appContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.hideSoftInputFromWindow(token, 0)
+            } catch (_: Throwable) {
+            }
+        }
+        editAmountInput?.clearFocus()
+        editNoteInput?.clearFocus()
     }
 
     private fun renderInteractionState() {
@@ -829,6 +1079,7 @@ class AutoRecordOverlayManager internal constructor(
         val scroll = pickerScroll ?: return
         val divider = pickerDivider ?: return
 
+        val previousScrollX = scroll.scrollX
         container.removeAllViews()
         if (activePickerMode == PickerMode.NONE) {
             divider.visibility = View.GONE
@@ -837,56 +1088,169 @@ class AutoRecordOverlayManager internal constructor(
         }
 
         val tx = currentTransaction ?: return
-        val options = when (activePickerMode) {
-            PickerMode.CATEGORY -> loadCategoryOptions(tx)
-            PickerMode.ACCOUNT -> loadAccountOptions(tx)
-            PickerMode.NONE -> emptyList()
-        }
-        val activeValue = when (activePickerMode) {
-            PickerMode.CATEGORY -> tx.categoryHint.ifBlank { ParsedTransaction.DEFAULT_CATEGORY }
-            PickerMode.ACCOUNT -> tx.accountHint.ifBlank { DEFAULT_ACCOUNT_LABEL }
-            PickerMode.NONE -> ""
-        }
-
-        options.forEachIndexed { index, option ->
-            val chip = TextView(appContext).apply {
-                text = option
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(dp(11), dp(5), dp(11), dp(5))
-                val isSelected = option == activeValue
-                setTextColor(if (isSelected) activePalette.activeChipText else activePalette.chipText)
-                background = pillDrawable(
-                    if (isSelected) activePalette.activeChipBackground else activePalette.chipBackground,
-                    if (isSelected) activePalette.activeChipBorder else activePalette.chipBorder,
+        when (activePickerMode) {
+            PickerMode.TYPE -> {
+                val typeOptions = listOf(
+                    ParsedTransaction.TYPE_EXPENSE to appContext.getString(R.string.auto_capture_overlay_type_expense),
+                    ParsedTransaction.TYPE_INCOME to appContext.getString(R.string.auto_capture_overlay_type_income),
+                    ParsedTransaction.TYPE_TRANSFER to appContext.getString(R.string.auto_capture_overlay_type_transfer),
                 )
-                setOnClickListener {
-                    applyPickerSelection(option)
+                typeOptions.forEachIndexed { index, (wireType, label) ->
+                    addPickerPill(container, label, wireType == tx.type, if (index > 0) dp(6) else 0) {
+                        applyTypeSelection(wireType)
+                    }
                 }
             }
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                if (index > 0) marginStart = dp(6)
+            PickerMode.CATEGORY -> {
+                val options = loadCategoryOptions(tx)
+                val activeVal = tx.categoryHint.ifBlank { ParsedTransaction.DEFAULT_CATEGORY }
+                options.forEachIndexed { index, option ->
+                    addPickerPill(container, option, option == activeVal, if (index > 0) dp(6) else 0) {
+                        applyPickerSelection(option)
+                    }
+                }
             }
-            container.addView(chip, lp)
+            PickerMode.ACCOUNT -> {
+                val options = loadAccountOptions(tx.accountHint)
+                val activeVal = tx.accountHint.ifBlank { DEFAULT_ACCOUNT_LABEL }
+                options.forEachIndexed { index, option ->
+                    addPickerPill(container, option, option == activeVal, if (index > 0) dp(6) else 0) {
+                        applyPickerSelection(option)
+                    }
+                }
+            }
+            PickerMode.TO_ACCOUNT -> {
+                val options = loadAccountOptions(tx.toAccountHint).filterNot {
+                    it.equals(tx.accountHint.trim(), ignoreCase = true)
+                }
+                val activeVal = tx.toAccountHint.trim()
+                options.forEachIndexed { index, option ->
+                    addPickerPill(container, option, option == activeVal, if (index > 0) dp(6) else 0) {
+                        applyPickerSelection(option)
+                    }
+                }
+            }
+            PickerMode.TAGS -> {
+                val options = loadTagOptions(tx)
+                options.forEachIndexed { index, option ->
+                    val isSelected = tx.tags.any { it.equals(option, ignoreCase = true) }
+                    addPickerPill(container, "#$option", isSelected, if (index > 0) dp(6) else 0) {
+                        toggleTagSelection(option)
+                    }
+                }
+                addPickerPill(
+                    container,
+                    appContext.getString(R.string.auto_capture_overlay_tag_done),
+                    true,
+                    if (options.isNotEmpty()) dp(6) else 0,
+                ) {
+                    activePickerMode = PickerMode.NONE
+                    renderPickerStrip()
+                }
+            }
+            PickerMode.NONE -> Unit
         }
 
         divider.visibility = View.VISIBLE
         scroll.visibility = View.VISIBLE
-        scroll.scrollTo(0, 0)
+        if (activePickerMode == PickerMode.TAGS) {
+            scroll.post { scroll.scrollTo(previousScrollX, 0) }
+        } else {
+            scroll.scrollTo(0, 0)
+        }
+    }
+
+    private fun addPickerPill(
+        container: LinearLayout,
+        label: String,
+        selected: Boolean,
+        marginStart: Int,
+        onClick: () -> Unit,
+    ) {
+        val chip = TextView(appContext).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(11), dp(5), dp(11), dp(5))
+            setTextColor(if (selected) activePalette.activeChipText else activePalette.chipText)
+            background = pillDrawable(
+                if (selected) activePalette.activeChipBackground else activePalette.chipBackground,
+                if (selected) activePalette.activeChipBorder else activePalette.chipBorder,
+            )
+            setOnClickListener { onClick() }
+        }
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            this.marginStart = marginStart
+        }
+        container.addView(chip, lp)
+    }
+
+    private fun applyTypeSelection(nextType: String) {
+        val current = currentTransaction ?: return
+        val updated = if (nextType == ParsedTransaction.TYPE_TRANSFER) {
+            val nextTo = if (current.toAccountHint.equals(current.accountHint, ignoreCase = true)) {
+                ""
+            } else {
+                current.toAccountHint
+            }
+            current.copy(
+                type = ParsedTransaction.TYPE_TRANSFER,
+                categoryHint = ParsedTransaction.TRANSFER_CATEGORY,
+                toAccountHint = nextTo,
+            )
+        } else {
+            val nextCategory = resolveDefaultCategoryForType(nextType, current.categoryHint)
+            current.copy(
+                type = nextType,
+                categoryHint = nextCategory,
+                toAccountHint = "",
+            )
+        }
+        currentTransaction = updated
+        logOverlay("updated mode=type value=\"$nextType\"")
+        activePickerMode = PickerMode.NONE
+        bindTransactionViews(updated)
+        renderPickerStrip()
     }
 
     private fun applyPickerSelection(selected: String) {
         val current = currentTransaction ?: return
         val updated = when (activePickerMode) {
             PickerMode.CATEGORY -> current.copy(categoryHint = selected)
-            PickerMode.ACCOUNT -> current.copy(accountHint = selected)
-            PickerMode.NONE -> current
+            PickerMode.ACCOUNT -> {
+                val clearedTo = if (current.type == ParsedTransaction.TYPE_TRANSFER &&
+                    selected.equals(current.toAccountHint, ignoreCase = true)
+                ) {
+                    ""
+                } else {
+                    current.toAccountHint
+                }
+                current.copy(accountHint = selected, toAccountHint = clearedTo)
+            }
+            PickerMode.TO_ACCOUNT -> current.copy(toAccountHint = selected)
+            else -> current
         }
         currentTransaction = updated
         logOverlay("updated mode=${activePickerMode.name.lowercase()} value=\"$selected\"")
         activePickerMode = PickerMode.NONE
+        bindTransactionViews(updated)
+        renderPickerStrip()
+    }
+
+    private fun toggleTagSelection(tagName: String) {
+        val current = currentTransaction ?: return
+        val nextTags = current.tags.toMutableList()
+        val existingIdx = nextTags.indexOfFirst { it.equals(tagName, ignoreCase = true) }
+        if (existingIdx >= 0) {
+            nextTags.removeAt(existingIdx)
+        } else {
+            nextTags.add(tagName)
+        }
+        val updated = current.copy(tags = nextTags)
+        currentTransaction = updated
+        logOverlay("updated mode=tags value=$nextTags")
         bindTransactionViews(updated)
         renderPickerStrip()
     }
@@ -1044,9 +1408,29 @@ class AutoRecordOverlayManager internal constructor(
             logOverlay(
                 "confirmed mode=${if (auto) "auto" else "manual"} type=${confirmedTx.type} " +
                     "amount=${confirmedTx.amount} merchant=\"${confirmedTx.merchant}\" " +
-                    "category=\"${confirmedTx.categoryHint}\" account=\"${confirmedTx.accountHint}\"",
+                    "category=\"${confirmedTx.categoryHint}\" account=\"${confirmedTx.accountHint}\" " +
+                    "toAccount=\"${confirmedTx.toAccountHint}\" tags=${confirmedTx.tags}",
             )
             onConfirm?.invoke(confirmedTx)
+        }
+    }
+
+    private fun openFullEditorInternal() {
+        if (state == OverlayState.DISMISSING || state == OverlayState.IDLE) return
+        val draftTx = currentTransaction
+        state = OverlayState.DISMISSING
+        safeDetachActiveView()
+        state = OverlayState.IDLE
+        currentTransaction = null
+
+        if (draftTx != null) {
+            logOverlay(
+                "full_editor type=${draftTx.type} amount=${draftTx.amount} " +
+                    "merchant=\"${draftTx.merchant}\" category=\"${draftTx.categoryHint}\" " +
+                    "account=\"${draftTx.accountHint}\" toAccount=\"${draftTx.toAccountHint}\" " +
+                    "tags=${draftTx.tags}",
+            )
+            onOpenFullEditor?.invoke(draftTx)
         }
     }
 
@@ -1066,6 +1450,8 @@ class AutoRecordOverlayManager internal constructor(
         stopCountdownLoop()
         swipeAnimator?.cancel()
         swipeAnimator = null
+        hideKeyboardAndClearFocus()
+        isInlineEditorOpen = false
         val view = activeContainer
         activeContainer = null
         activeParams = null
@@ -1075,18 +1461,58 @@ class AutoRecordOverlayManager internal constructor(
         }
     }
 
-    private fun isTouchInsidePickerScroll(rawX: Float, rawY: Float): Boolean {
-        val scroll = pickerScroll ?: return false
-        if (scroll.visibility != View.VISIBLE) return false
+    private fun isTouchInsideView(target: View?, rawX: Float, rawY: Float): Boolean {
+        val view = target ?: return false
+        if (view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0) return false
         val location = IntArray(2)
-        scroll.getLocationOnScreen(location)
+        if (view.isAttachedToWindow) {
+            view.getLocationOnScreen(location)
+        } else {
+            var x = 0
+            var y = 0
+            var cur: View? = view
+            val root = activeContainer
+            while (cur != null && cur !== root) {
+                x += cur.left - cur.scrollX
+                y += cur.top - cur.scrollY
+                cur = cur.parent as? View
+            }
+            location[0] = x
+            location[1] = y
+        }
         val rect = Rect(
             location[0],
             location[1],
-            location[0] + scroll.width,
-            location[1] + scroll.height,
+            location[0] + view.width,
+            location[1] + view.height,
         )
         return rect.contains(rawX.roundToInt(), rawY.roundToInt())
+    }
+
+    private fun localizedTypeLabel(type: String): String = when (type) {
+        ParsedTransaction.TYPE_INCOME -> appContext.getString(R.string.auto_capture_overlay_type_income)
+        ParsedTransaction.TYPE_TRANSFER -> appContext.getString(R.string.auto_capture_overlay_type_transfer)
+        else -> appContext.getString(R.string.auto_capture_overlay_type_expense)
+    }
+
+    private fun resolveDefaultCategoryForType(targetType: String, currentCategory: String): String {
+        val isIncome = targetType == ParsedTransaction.TYPE_INCOME
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val cached = OverlayPresentationHelper.parseCachedList(
+            prefs.getString(if (isIncome) KEY_INCOME_CATEGORIES else KEY_EXPENSE_CATEGORIES, null),
+        )
+        val base = cached.ifEmpty {
+            if (isIncome) OverlayPresentationHelper.DEFAULT_INCOME_CATEGORIES
+            else OverlayPresentationHelper.DEFAULT_EXPENSE_CATEGORIES
+        }
+        val clean = currentCategory.trim()
+        if (clean.isNotEmpty() &&
+            clean != ParsedTransaction.TRANSFER_CATEGORY &&
+            base.any { it.equals(clean, ignoreCase = true) }
+        ) {
+            return clean
+        }
+        return ParsedTransaction.DEFAULT_CATEGORY
     }
 
     private fun loadCategoryOptions(tx: ParsedTransaction): List<String> {
@@ -1106,16 +1532,25 @@ class AutoRecordOverlayManager internal constructor(
         return OverlayPresentationHelper.mergeOptions(tx.categoryHint, cached, defaults)
     }
 
-    private fun loadAccountOptions(tx: ParsedTransaction): List<String> {
+    private fun loadAccountOptions(currentHint: String): List<String> {
         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val cached = OverlayPresentationHelper.parseCachedList(
             prefs.getString(KEY_ACCOUNTS, null),
         )
         return OverlayPresentationHelper.mergeOptions(
-            tx.accountHint,
+            currentHint,
             cached,
             OverlayPresentationHelper.DEFAULT_ACCOUNTS,
         )
+    }
+
+    private fun loadTagOptions(tx: ParsedTransaction): List<String> {
+        val known = AutoCaptureSettings.loadKnownTags(appContext)
+        val merged = LinkedHashSet<String>()
+        tx.tags.map { it.trim() }.filter { it.isNotEmpty() }.forEach { merged.add(it) }
+        known.map { it.trim() }.filter { it.isNotEmpty() }.forEach { merged.add(it) }
+        OverlayPresentationHelper.DEFAULT_TAGS.forEach { merged.add(it) }
+        return merged.toList()
     }
 
     private fun isSystemNightMode(): Boolean {
@@ -1155,6 +1590,7 @@ class AutoRecordOverlayManager internal constructor(
         const val KEY_EXPENSE_CATEGORIES = "expense_categories_json"
         const val KEY_INCOME_CATEGORIES = "income_categories_json"
         const val KEY_ACCOUNTS = "accounts_json"
+        const val KEY_TAGS = "tags_json"
 
         private const val DEFAULT_ACCOUNT_LABEL = "默认账户"
         private const val COUNTDOWN_FRAME_INTERVAL_MS = 16L
