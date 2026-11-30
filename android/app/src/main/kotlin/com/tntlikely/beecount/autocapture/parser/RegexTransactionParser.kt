@@ -1,6 +1,8 @@
 package com.tntlikely.beecount.autocapture.parser
 
+import com.tntlikely.beecount.autocapture.CustomCaptureRule
 import com.tntlikely.beecount.autocapture.capture.CaptureEventBus
+import com.tntlikely.beecount.autocapture.capture.SlidingWindowCaptureBus
 
 object RegexTransactionParser {
 
@@ -125,6 +127,15 @@ object RegexTransactionParser {
         "自动扣款成功",
         "扣款成功",
         "消费成功",
+        "付款已成功",
+        "已付款",
+        "支付已完成",
+        "付款完成",
+        "交易完成",
+        "扣款完成",
+        "扣费成功",
+        "Payment successful",
+        "Paid successfully",
         "订单已完成支付",
         "完成",
         "确定",
@@ -288,22 +299,32 @@ object RegexTransactionParser {
         rawText: String,
         packageName: String = "",
         title: String? = null,
+        customRules: List<CustomCaptureRule> = emptyList(),
     ): ParsedTransaction {
-        val combinedText = buildCombinedText(rawText, title)
-        if (combinedText.isBlank()) {
+        val rawCombined = buildCombinedText(rawText, title)
+        if (rawCombined.isBlank()) {
             return ParsedTransaction(confidence = CONFIDENCE_NONE)
         }
+        val combinedText = SlidingWindowCaptureBus.normalizeSplitAmountText(rawCombined)
 
         val lines = combinedText
             .split('\n')
             .map { it.trim() }
             .filter { it.isNotEmpty() }
 
+        val matchingRules = customRules.filter { it.enabled && it.matchesPackage(packageName) }
         val type = detectType(combinedText)
-        val amountCents = CaptureEventBus.extractPrimaryAmountCents(combinedText)
+        val amountCents = CustomCaptureRule.extractAmountCents(combinedText, matchingRules)
+            ?: CaptureEventBus.extractPrimaryAmountCents(combinedText)
         val amount = amountCents?.let { it / 100.0 } ?: 0.0
-        val accountHint = extractAccountHint(combinedText, lines, packageName)
-        val merchant = extractMerchant(combinedText, lines, type)
+        val parsedAccount = extractAccountHint(combinedText, lines, packageName)
+        val accountHint = parsedAccount.ifBlank {
+            matchingRules.firstNotNullOfOrNull { it.accountHint.trim().ifBlank { null } }.orEmpty()
+        }
+        val customMerchant = CustomCaptureRule.extractMerchant(combinedText, matchingRules)?.let { extracted ->
+            cleanMerchant(extracted).ifBlank { extracted }
+        }
+        val merchant = customMerchant ?: extractMerchant(combinedText, lines, type)
         val categoryHint = resolveCategoryHint(type, merchant, combinedText)
         val note = merchant.ifBlank { title?.trim().orEmpty().take(20) }
 

@@ -9,6 +9,8 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.tntlikely.beecount.autocapture.AutoCaptureManager
 import com.tntlikely.beecount.autocapture.AutoCaptureSettings
+import com.tntlikely.beecount.autocapture.CustomCaptureRule
+import java.lang.ref.WeakReference
 
 class PaymentAccessibilityService : AccessibilityService() {
 
@@ -18,6 +20,11 @@ class PaymentAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         AutoCaptureManager.init(applicationContext)
+        activeInstance = WeakReference(this)
+        AutoCaptureSettings.onAccessibilityConfigChanged = {
+            activeInstance?.get()?.postSyncServiceInfo()
+        }
+        syncServiceInfo()
         CaptureEventBus.logLifecycle(CHANNEL_NAME, "Service connected")
     }
 
@@ -31,7 +38,7 @@ class PaymentAccessibilityService : AccessibilityService() {
         }
 
         val eventPackage = currentEvent.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
-        if (eventPackage !in MONITORED_PACKAGES || !AutoCaptureSettings.isCaptureAllowed(applicationContext, eventPackage, CaptureSource.ACCESSIBILITY)) {
+        if (!AutoCaptureSettings.isCaptureAllowed(applicationContext, eventPackage, CaptureSource.ACCESSIBILITY)) {
             return
         }
 
@@ -45,13 +52,46 @@ class PaymentAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         clearPendingCapture()
+        clearActiveServiceRef()
         CaptureEventBus.logLifecycle(CHANNEL_NAME, "Service unbound")
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         clearPendingCapture()
+        clearActiveServiceRef()
         super.onDestroy()
+    }
+
+    private fun clearActiveServiceRef() {
+        if (activeInstance?.get() === this) {
+            activeInstance = null
+            AutoCaptureSettings.onAccessibilityConfigChanged = null
+        }
+    }
+
+    private fun postSyncServiceInfo() {
+        mainHandler.post { syncServiceInfo() }
+    }
+
+    private fun syncServiceInfo() {
+        val info = try {
+            serviceInfo ?: return
+        } catch (_: Throwable) {
+            return
+        }
+        val targets = AutoCaptureSettings.getAccessibilityTargetPackages(applicationContext)
+        info.packageNames = if (targets.isEmpty()) {
+            arrayOf(INACTIVE_SENTINEL_PACKAGE)
+        } else {
+            targets.toTypedArray()
+        }
+        try {
+            serviceInfo = info
+            CaptureEventBus.logLifecycle(CHANNEL_NAME, "Synced package filter count=${targets.size}")
+        } catch (_: Throwable) {
+            // Service may have unbound concurrently.
+        }
     }
 
     private fun scheduleDebouncedCapture(packageName: String) {
@@ -77,7 +117,7 @@ class PaymentAccessibilityService : AccessibilityService() {
         } ?: return
 
         val rootPackage = root.packageName?.toString()?.takeIf { it.isNotBlank() } ?: expectedPackage
-        if (rootPackage !in MONITORED_PACKAGES || !AutoCaptureSettings.isCaptureAllowed(applicationContext, rootPackage, CaptureSource.ACCESSIBILITY)) {
+        if (!AutoCaptureSettings.isCaptureAllowed(applicationContext, rootPackage, CaptureSource.ACCESSIBILITY)) {
             return
         }
 
@@ -92,10 +132,18 @@ class PaymentAccessibilityService : AccessibilityService() {
 
         if (visibleLines.isEmpty()) return
         val combinedText = visibleLines.joinToString("\n")
+        val allowedPackages = AutoCaptureSettings.getAccessibilityTargetPackages(applicationContext)
+        val matchingRules = AutoCaptureSettings.getEnabledRulesFor(
+            applicationContext,
+            rootPackage,
+            CaptureSource.ACCESSIBILITY,
+        )
         val event = buildQualifiedEvent(
             packageName = rootPackage,
             visibleText = combinedText,
             timestampMs = SystemClock.elapsedRealtime(),
+            allowedPackages = allowedPackages,
+            customRules = matchingRules,
         )
         if (event == null) {
             CaptureEventBus.logSkip(CHANNEL_NAME, rootPackage, "missing_keyword_or_amount")
@@ -165,9 +213,13 @@ class PaymentAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val CHANNEL_NAME = "A11Y"
+        private const val INACTIVE_SENTINEL_PACKAGE = "com.tntlikely.beecount.autocapture.inactive"
         const val DEBOUNCE_DELAY_MS = 300L
         private const val MAX_DEPTH = 32
         private const val MAX_NODES = 500
+
+        @Volatile
+        private var activeInstance: WeakReference<PaymentAccessibilityService>? = null
 
         val MONITORED_PACKAGES = setOf(
             "com.tencent.mm",
@@ -180,15 +232,24 @@ class PaymentAccessibilityService : AccessibilityService() {
         private val SUCCESS_KEYWORDS = listOf(
             "支付成功",
             "付款成功",
+            "付款已成功",
             "交易成功",
             "收款成功",
             "已支付",
+            "已付款",
             "支付完成",
+            "支付已完成",
+            "付款完成",
+            "交易完成",
             "免密支付成功",
             "自动扣款成功",
             "扣款成功",
+            "扣款完成",
+            "扣费成功",
             "消费成功",
             "订单已完成支付",
+            "Payment successful",
+            "Paid successfully",
         )
 
         private val FAILURE_OR_PENDING_KEYWORDS = listOf(
@@ -196,23 +257,39 @@ class PaymentAccessibilityService : AccessibilityService() {
             "付款失败",
             "交易关闭",
             "未支付",
+            "待支付",
+            "待付款",
+            "立即付款",
+            "去付款",
             "已取消",
         )
 
-        fun isQualifyingPaymentScreen(visibleText: String): Boolean {
+        fun isQualifyingPaymentScreen(
+            visibleText: String,
+            extraKeywords: List<String> = emptyList(),
+        ): Boolean {
             if (visibleText.isBlank()) return false
             if (FAILURE_OR_PENDING_KEYWORDS.any { visibleText.contains(it) }) return false
-            return SUCCESS_KEYWORDS.any { visibleText.contains(it) }
+            if (SUCCESS_KEYWORDS.any { visibleText.contains(it, ignoreCase = true) }) return true
+            return extraKeywords.any { it.isNotBlank() && visibleText.contains(it, ignoreCase = true) }
         }
 
         fun buildQualifiedEvent(
             packageName: String,
             visibleText: String,
             timestampMs: Long,
+            allowedPackages: Set<String> = MONITORED_PACKAGES,
+            customRules: List<CustomCaptureRule> = emptyList(),
         ): RawPaymentEvent? {
-            if (packageName !in MONITORED_PACKAGES) return null
-            if (!isQualifyingPaymentScreen(visibleText)) return null
-            val amountCents = CaptureEventBus.extractPrimaryAmountCents(visibleText) ?: return null
+            val matchingRules = customRules.filter {
+                it.matchesSource(packageName, CaptureSource.ACCESSIBILITY)
+            }
+            if (packageName !in allowedPackages && matchingRules.isEmpty()) return null
+            val extraKeywords = matchingRules.flatMap { it.keywords }
+            if (!isQualifyingPaymentScreen(visibleText, extraKeywords)) return null
+            val amountCents = CustomCaptureRule.extractAmountCents(visibleText, matchingRules)
+                ?: CaptureEventBus.extractPrimaryAmountCents(visibleText)
+                ?: return null
             return RawPaymentEvent(
                 source = CaptureSource.ACCESSIBILITY,
                 packageName = packageName,

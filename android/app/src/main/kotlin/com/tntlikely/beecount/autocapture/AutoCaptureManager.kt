@@ -299,6 +299,7 @@ object AutoCaptureManager {
         title: String? = null,
         timeoutMs: Long = AI_TIMEOUT_MS,
         aiFallbackInvoker: AiFallbackInvoker? = null,
+        customRules: List<CustomCaptureRule> = emptyList(),
         callback: (ParsedTransaction) -> Unit,
     ) {
         workerExecutor.execute {
@@ -308,6 +309,7 @@ object AutoCaptureManager {
                 title = title,
                 timeoutMs = timeoutMs,
                 aiFallbackInvoker = aiFallbackInvoker,
+                customRules = customRules,
             )
             callback(result)
         }
@@ -319,11 +321,18 @@ object AutoCaptureManager {
         title: String? = null,
         timeoutMs: Long = AI_TIMEOUT_MS,
         aiFallbackInvoker: AiFallbackInvoker? = null,
+        customRules: List<CustomCaptureRule> = emptyList(),
     ): ParsedTransaction {
+        val activeRules = if (customRules.isNotEmpty()) {
+            customRules
+        } else {
+            appContext?.let { AutoCaptureSettings.loadCustomRules(it) }.orEmpty()
+        }
         val regexResult = RegexTransactionParser.parse(
             rawText = rawText,
             packageName = packageName,
             title = title,
+            customRules = activeRules,
         )
 
         if (regexResult.confidence >= AI_FALLBACK_THRESHOLD) {

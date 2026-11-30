@@ -10,6 +10,7 @@ import java.util.Locale
 enum class CaptureSource {
     ACCESSIBILITY,
     NOTIFICATION,
+    SMS,
 }
 
 data class RawPaymentEvent(
@@ -142,9 +143,22 @@ class SlidingWindowCaptureBus(
             "(?:可用余额|当前余额|账户余额|余额|总余额|总额|限额|额度|已优惠|优惠|立减|折扣|减免|满减|红包|抵扣|原价|积分)\\s*[:：]?\\s*$",
         )
         private val NON_MONEY_SUFFIX_CHARS = setOf('年', '月', '日', '时', '分', '秒', ':', '-', '/', '号', '折', '%', '个', '笔', '次', '天')
+        private val SPLIT_CURRENCY_NEWLINE_REGEX = Regex("([¥￥$])\\s*[\\r\\n]+\\s*([0-9])")
+        private val SPLIT_DECIMAL_NEWLINE_REGEX = Regex(
+            "([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)\\s*[\\r\\n]+\\s*(\\.[0-9]{1,2})(?=\\s*(?:$|元|[\\r\\n]))",
+        )
+        private val SPLIT_YUAN_NEWLINE_REGEX = Regex("([0-9]+\\.[0-9]{1,2})\\s*[\\r\\n]+\\s*(元)")
 
-        fun extractPrimaryAmountCents(text: String): Long? {
-            if (text.isBlank()) return null
+        fun normalizeSplitAmountText(raw: String): String {
+            if (raw.isBlank()) return raw
+            var normalized = SPLIT_CURRENCY_NEWLINE_REGEX.replace(raw, "$1$2")
+            normalized = SPLIT_DECIMAL_NEWLINE_REGEX.replace(normalized, "$1$2")
+            return SPLIT_YUAN_NEWLINE_REGEX.replace(normalized, "$1$2")
+        }
+
+        fun extractPrimaryAmountCents(rawText: String): Long? {
+            if (rawText.isBlank()) return null
+            val text = normalizeSplitAmountText(rawText)
 
             for (match in ACTION_AMOUNT_REGEX.findAll(text)) {
                 val matchedWhole = match.value
