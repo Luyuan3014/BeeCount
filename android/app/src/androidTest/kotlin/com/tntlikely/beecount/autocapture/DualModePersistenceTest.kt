@@ -199,6 +199,8 @@ class DualModePersistenceTest {
                 "expenseCategories" to listOf("咖啡", "午餐", "交通"),
                 "incomeCategories" to listOf("工资", "报销"),
                 "accounts" to listOf("招商信用卡", "微信零钱"),
+                "tags" to listOf("瑞幸", "出差"),
+                "autoTagsEnabled" to false,
                 "tracksCloudChanges" to true,
             ),
         )
@@ -214,9 +216,14 @@ class DualModePersistenceTest {
         val accounts = OverlayPresentationHelper.parseCachedList(
             prefs.getString(AutoRecordOverlayManager.KEY_ACCOUNTS, null),
         )
+        val tags = OverlayPresentationHelper.parseCachedList(
+            prefs.getString(AutoRecordOverlayManager.KEY_TAGS, null),
+        )
         assertEquals(listOf("咖啡", "午餐", "交通"), expenseCats)
         assertEquals(listOf("工资", "报销"), incomeCats)
         assertEquals(listOf("招商信用卡", "微信零钱"), accounts)
+        assertEquals(listOf("瑞幸", "出差"), tags)
+        assertFalse(AutoCaptureSettings.isAutoTagsEnabled(appContext))
         assertTrue(prefs.getBoolean(NativeSqliteFallbackWriter.KEY_TRACKS_CLOUD_CHANGES, false))
     }
 
@@ -254,6 +261,99 @@ class DualModePersistenceTest {
         assertEquals(true, persistedRef.get())
         assertTrue(flutterPrefs.getBoolean(NativeSqliteFallbackWriter.KEY_HAS_PENDING_NATIVE_WRITES, false))
         Log.i(SlidingWindowCaptureBus.TAG, "[GATE4-TEST] verified async background persistence")
+    }
+
+    @Test
+    fun nativeSqliteFallbackPersistsTransferToAccountCurrencyGuardAndTags() {
+        val flutterPrefs = appContext.getSharedPreferences(testFlutterPrefsName, Context.MODE_PRIVATE)
+        val autoPrefs = appContext.getSharedPreferences(testAutoPrefsName, Context.MODE_PRIVATE)
+        flutterPrefs.edit()
+            .putLong(NativeSqliteFallbackWriter.KEY_CURRENT_LEDGER_ID, 2L)
+            .putBoolean(NativeSqliteFallbackWriter.KEY_ACCOUNT_FEATURE_ENABLED, true)
+            .commit()
+        autoPrefs.edit()
+            .putBoolean(NativeSqliteFallbackWriter.KEY_TRACKS_CLOUD_CHANGES, true)
+            .commit()
+
+        val writer = NativeSqliteFallbackWriter(
+            context = appContext,
+            dbFileProvider = { tempDbFile },
+            flutterPrefsProvider = { flutterPrefs },
+            autoCapturePrefsProvider = { autoPrefs },
+            clockMillis = { 1_796_000_100_000L },
+        )
+
+        assertTrue(
+            writer.insertTransaction(
+                ParsedTransaction(
+                    type = ParsedTransaction.TYPE_TRANSFER,
+                    amount = 500.0,
+                    merchant = "微信 → 招行(6688)",
+                    accountHint = "微信零钱",
+                    toAccountHint = "招商银行信用卡(6688)",
+                    categoryHint = ParsedTransaction.TRANSFER_CATEGORY,
+                    note = "零钱还款",
+                    tags = listOf("周转", "还款"),
+                ),
+            ),
+        )
+        // Cross-currency target (USD) must not bind onto CNY transfer.
+        assertTrue(
+            writer.insertTransaction(
+                ParsedTransaction(
+                    type = ParsedTransaction.TYPE_TRANSFER,
+                    amount = 100.0,
+                    merchant = "跨币种测试",
+                    accountHint = "微信零钱",
+                    toAccountHint = "美元卡",
+                    categoryHint = ParsedTransaction.TRANSFER_CATEGORY,
+                    note = "跨币种拦截",
+                ),
+            ),
+        )
+
+        val db = SQLiteDatabase.openDatabase(tempDbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            db.rawQuery(
+                "SELECT id, type, category_id, account_id, to_account_id FROM transactions ORDER BY id ASC",
+                null,
+            ).use { c ->
+                assertEquals(2, c.count)
+                assertTrue(c.moveToFirst())
+                val firstTxId = c.getLong(0)
+                assertEquals("transfer", c.getString(1))
+                assertEquals(5L, c.getLong(2))
+                assertEquals(10L, c.getLong(3))
+                assertEquals(11L, c.getLong(4))
+
+                db.rawQuery(
+                    "SELECT t.name FROM transaction_tags tt INNER JOIN tags t ON t.id = tt.tag_id WHERE tt.transaction_id = ? ORDER BY t.id ASC",
+                    arrayOf(firstTxId.toString()),
+                ).use { tc ->
+                    assertEquals(2, tc.count)
+                    assertTrue(tc.moveToFirst())
+                    assertEquals("周转", tc.getString(0))
+                    assertTrue(tc.moveToNext())
+                    assertEquals("还款", tc.getString(0))
+                }
+
+                assertTrue(c.moveToNext())
+                assertEquals(10L, c.getLong(3))
+                assertTrue(c.isNull(4))
+            }
+
+            db.rawQuery(
+                "SELECT entity_type, ledger_id FROM local_changes WHERE entity_type = 'tag' ORDER BY id ASC",
+                null,
+            ).use { lc ->
+                assertEquals(2, lc.count)
+                while (lc.moveToNext()) {
+                    assertEquals(0L, lc.getLong(1))
+                }
+            }
+        } finally {
+            db.close()
+        }
     }
 
     private fun createSchemaV37TestDatabase(dbFile: File) {
@@ -374,7 +474,30 @@ class DualModePersistenceTest {
 
             db.execSQL("INSERT INTO accounts (id, ledger_id, name, type, currency, sort_order, hidden) VALUES (10, 2, '微信零钱', 'wechat', 'CNY', 0, 0)")
             db.execSQL("INSERT INTO accounts (id, ledger_id, name, type, currency, sort_order, bank_name, card_last_four, hidden) VALUES (11, 2, '招行信用卡', 'credit_card', 'CNY', 1, '招商银行', '6688', 0)")
+            db.execSQL(
+                """
+                CREATE TABLE tags (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    name TEXT NOT NULL,
+                    color TEXT,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL DEFAULT 0,
+                    sync_id TEXT
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                CREATE TABLE transaction_tags (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    transaction_id INTEGER NOT NULL,
+                    tag_id INTEGER NOT NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("INSERT INTO categories (id, name, kind, sort_order, parent_id, level) VALUES (5, '转账', 'transfer', -1, NULL, 1)")
             db.execSQL("INSERT INTO accounts (id, ledger_id, name, type, currency, sort_order, bank_name, card_last_four, hidden) VALUES (12, 2, '已停用招行卡', 'credit_card', 'CNY', 2, '招商银行', '6688', 1)")
+            db.execSQL("INSERT INTO accounts (id, ledger_id, name, type, currency, sort_order, hidden) VALUES (13, 2, '美元卡', 'credit_card', 'USD', 3, 0)")
         } finally {
             db.close()
         }
