@@ -41,6 +41,10 @@ final pendingNewTransactionTypeProvider = StateProvider<String?>((ref) => null);
 final pendingNewTransactionCategoryIdProvider =
     StateProvider<int?>((ref) => null);
 
+// 手动记账待处理预填草稿（配合自动记账「完整记账」等带参 newTransaction 深链）
+final pendingNewTransactionParamsProvider =
+    StateProvider<AddTransactionParams?>((ref) => null);
+
 // beecount://open?page=... 深链的待处理目标页面（assets/budget/detail），
 // 配合 AppLinkAction.open 使用
 final pendingOpenPageProvider = StateProvider<String?>((ref) => null);

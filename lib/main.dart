@@ -318,6 +318,8 @@ void _setupUrlListener(ProviderContainer container) {
             params.type;
         container.read(pendingNewTransactionCategoryIdProvider.notifier).state =
             params.categoryId;
+        container.read(pendingNewTransactionParamsProvider.notifier).state =
+            params;
       }
       if (action == AppLinkAction.open && params != null) {
         container.read(pendingOpenPageProvider.notifier).state = params.page;

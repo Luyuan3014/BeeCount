@@ -143,14 +143,16 @@ class _BeeAppState extends ConsumerState<BeeApp>
           // 不在此处直接 push：冷启动 / 厂商主题变更(themeChanged)会重建页面树,
           // 此刻多半处于 inactive/hidden,push 的路由会被丢弃(deep-link「没打开」根因)。
           // 改为持久化待处理深链,等 ready + 前台 resumed 后在最终页面树上认领打开。
-          _persistPendingDeepLink(
+          final draft = ref.read(pendingNewTransactionParamsProvider);
+          ref.read(pendingNewTransactionParamsProvider.notifier).state = null;
+          ref.read(pendingAppLinkActionProvider.notifier).state = null;
+          unawaited(_persistPendingDeepLink(
             next,
             ref.read(pendingNewTransactionTypeProvider),
             categoryId: ref.read(pendingNewTransactionCategoryIdProvider),
             page: ref.read(pendingOpenPageProvider),
-          );
-          ref.read(pendingAppLinkActionProvider.notifier).state = null;
-          _drainPendingDeepLink(trigger: 'listener');
+            draft: draft,
+          ).then((_) => _drainPendingDeepLink(trigger: 'listener')));
         }
       },
       fireImmediately: true,
@@ -401,16 +403,19 @@ class _BeeAppState extends ConsumerState<BeeApp>
     String? type;
     int? categoryId;
     String? page;
+    AddTransactionParams? draft;
     if (action == AppLinkAction.newTransaction) {
       type = ref.read(pendingNewTransactionTypeProvider) ?? 'expense';
       categoryId = ref.read(pendingNewTransactionCategoryIdProvider);
+      draft = ref.read(pendingNewTransactionParamsProvider);
       ref.read(pendingNewTransactionTypeProvider.notifier).state = null;
       ref.read(pendingNewTransactionCategoryIdProvider.notifier).state = null;
+      ref.read(pendingNewTransactionParamsProvider.notifier).state = null;
     } else if (action == AppLinkAction.open) {
       page = ref.read(pendingOpenPageProvider);
       ref.read(pendingOpenPageProvider.notifier).state = null;
     }
-    _openDeepLink(action, type, categoryId: categoryId, page: page);
+    _openDeepLink(action, type, categoryId: categoryId, page: page, draft: draft);
   }
 
   // ——— 深链「重建可恢复」打开 ———
@@ -423,23 +428,31 @@ class _BeeAppState extends ConsumerState<BeeApp>
   int? _lastDrainedDeepLinkTs;
   Timer? _drainTimer;
 
-  void _persistPendingDeepLink(
+  Future<void> _persistPendingDeepLink(
     AppLinkAction action,
     String? type, {
     int? categoryId,
     String? page,
-  }) {
-    SharedPreferences.getInstance().then((p) {
-      p.setString(
+    AddTransactionParams? draft,
+  }) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString(
           _kPendingDeepLink,
           jsonEncode({
             'action': action.name,
             'type': type,
             if (categoryId != null) 'categoryId': categoryId,
             if (page != null) 'page': page,
+            if (draft != null && draft.amount > 0) 'amount': draft.amount,
+            if (draft?.note != null) 'note': draft!.note,
+            if (draft?.accountId != null) 'accountId': draft!.accountId,
+            if (draft?.toAccountId != null) 'toAccountId': draft!.toAccountId,
+            if (draft?.tagIds != null && draft!.tagIds!.isNotEmpty)
+              'tagIds': draft.tagIds,
             'ts': DateTime.now().millisecondsSinceEpoch,
           }));
-    }).catchError((_) {});
+    } catch (_) {}
   }
 
   void _drainPendingDeepLink({String trigger = ''}) {
@@ -511,9 +524,32 @@ class _BeeAppState extends ConsumerState<BeeApp>
     final type = data['type'] as String?;
     final categoryId = (data['categoryId'] as num?)?.toInt();
     final page = data['page'] as String?;
+    final amount = (data['amount'] as num?)?.toDouble() ?? 0.0;
+    final note = data['note'] as String?;
+    final accountId = (data['accountId'] as num?)?.toInt();
+    final toAccountId = (data['toAccountId'] as num?)?.toInt();
+    final rawTagIds = data['tagIds'];
+    final tagIds = rawTagIds is List
+        ? rawTagIds.whereType<num>().map((n) => n.toInt()).toList(growable: false)
+        : null;
+    final draft = (amount > 0 ||
+            note != null ||
+            accountId != null ||
+            toAccountId != null ||
+            (tagIds != null && tagIds.isNotEmpty))
+        ? AddTransactionParams(
+            amount: amount,
+            type: type ?? 'expense',
+            note: note,
+            categoryId: categoryId,
+            accountId: accountId,
+            toAccountId: toAccountId,
+            tagIds: tagIds,
+          )
+        : null;
     logger.info('AppLink',
         'BeeApp: drain($trigger) 打开深链 $action type=$type categoryId=$categoryId page=$page');
-    _openDeepLink(action, type, categoryId: categoryId, page: page);
+    _openDeepLink(action, type, categoryId: categoryId, page: page, draft: draft);
   }
 
   /// AppLink 动作的唯一派发出口:快捷项([_handleAppLinkAction])与
@@ -527,6 +563,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
     String? type, {
     int? categoryId,
     String? page,
+    AddTransactionParams? draft,
   }) {
     final nav = Navigator.of(context, rootNavigator: true);
     switch (action) {
@@ -544,12 +581,19 @@ class _BeeAppState extends ConsumerState<BeeApp>
         break;
       case AppLinkAction.newTransaction:
         // 小组件「快速记账」点分类格携带 categoryId 时,预填该分类(见
-        // TransactionEditorPage.initialCategoryId);普通「记一笔」categoryId 为 null。
+        // TransactionEditorPage.initialCategoryId);自动记账「完整记账」可额外
+        // 携带金额/备注/账户/标签预填参数。
         nav.push(MaterialPageRoute(
           builder: (_) => TransactionEditorPage(
             initialKind: type ?? 'expense',
             quickAdd: true,
             initialCategoryId: categoryId,
+            initialAmount:
+                draft != null && draft.amount > 0 ? draft.amount : null,
+            initialNote: draft?.note,
+            initialAccountId: draft?.accountId,
+            initialToAccountId: draft?.toAccountId,
+            initialTagIds: draft?.tagIds,
           ),
         ));
         break;

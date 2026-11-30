@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/repositories/base_repository.dart';
+import '../../features/auto_capture/auto_capture_repository.dart';
 import '../../providers/database_providers.dart';
 import '../automation/auto_billing_service.dart';
 import '../billing/post_processor.dart';
@@ -64,6 +65,9 @@ class AddTransactionParams {
   final List<String>? tags;
   final DateTime? date;
   final bool silent;
+  final int? accountId;
+  final int? toAccountId;
+  final List<int>? tagIds;
 
   /// 快速记账预填的分类 id（仅 [AppLinkAction.newTransaction] 使用，来自
   /// `beecount://new?type=...&category=<id>` 中的 int id）。
@@ -90,6 +94,9 @@ class AddTransactionParams {
     this.silent = false,
     this.categoryId,
     this.page,
+    this.accountId,
+    this.toAccountId,
+    this.tagIds,
   });
 
   factory AddTransactionParams.fromQueryParams(Map<String, String> params) {
@@ -341,17 +348,14 @@ class AppLinkService {
         return await _handleAddTransaction(queryParams);
 
       case AppLinkAction.newTransaction:
-        final type = queryParams['type'] ?? 'expense';
-        // 小组件「快速记账」点分类格携带的分类 id（int），与 add action 的
-        // 分类名称参数是两个不同概念，见 AddTransactionParams.categoryId 文档。
-        final categoryIdStr = queryParams['category'];
-        final categoryId = categoryIdStr != null ? int.tryParse(categoryIdStr) : null;
-        logger.info('AppLink',
-            '打开手动记账: type=$type${categoryId != null ? ', categoryId=$categoryId' : ''}');
-        onNavigate?.call(
-          AppLinkAction.newTransaction,
-          params: AddTransactionParams(amount: 0, type: type, categoryId: categoryId),
+        final params = await _buildNewTransactionParams(queryParams);
+        logger.info(
+          'AppLink',
+          '打开手动记账: type=${params.type}'
+              '${params.categoryId != null ? ', categoryId=${params.categoryId}' : ''}'
+              '${params.amount > 0 ? ', amount=${params.amount}' : ''}',
         );
+        onNavigate?.call(AppLinkAction.newTransaction, params: params);
         return AppLinkResult.success(message: _l10n.appLinkOpenManualBilling);
 
       case AppLinkAction.open:
@@ -508,6 +512,88 @@ class AppLinkService {
     } catch (e, st) {
       logger.error('AppLink', '自动记账失败', e, st);
       return AppLinkResult.failure(_l10n.appLinkRecordFailed(e.toString()));
+    }
+  }
+
+  Future<AddTransactionParams> _buildNewTransactionParams(
+    Map<String, String> queryParams,
+  ) async {
+    final rawType = (queryParams['type'] ?? 'expense').trim().toLowerCase();
+    final type = switch (rawType) {
+      'income' => 'income',
+      'transfer' => 'transfer',
+      _ => 'expense',
+    };
+    final parsedAmount = double.tryParse((queryParams['amount'] ?? '').trim());
+    final amount =
+        (parsedAmount != null && parsedAmount.isFinite && parsedAmount > 0)
+            ? parsedAmount
+            : 0.0;
+    final rawNote = queryParams['note']?.trim();
+    final note = (rawNote != null && rawNote.isNotEmpty) ? rawNote : null;
+    final categoryParam = queryParams['category']?.trim();
+    final int? numericCategoryId =
+        categoryParam != null ? int.tryParse(categoryParam) : null;
+    final categoryName = (numericCategoryId == null &&
+            categoryParam != null &&
+            categoryParam.isNotEmpty)
+        ? categoryParam
+        : null;
+    final accountName = queryParams['account']?.trim();
+    final toAccountName = queryParams['to_account']?.trim();
+    final rawTags = queryParams['tags']?.trim();
+    final tagNames = (rawTags != null && rawTags.isNotEmpty)
+        ? rawTags
+            .split(',')
+            .map((t) => t.trim())
+            .where((t) => t.isNotEmpty)
+            .toList(growable: false)
+        : null;
+
+    if (categoryName == null &&
+        (accountName == null || accountName.isEmpty) &&
+        (toAccountName == null || toAccountName.isEmpty) &&
+        tagNames == null) {
+      return AddTransactionParams(
+        amount: amount,
+        type: type,
+        note: note,
+        categoryId: numericCategoryId,
+      );
+    }
+
+    try {
+      await _restoreCurrentLedgerId();
+      final resolved = await AutoCaptureRepository(_container)
+          .resolveNewTransactionPrefill(
+        type: type,
+        categoryName: categoryName,
+        explicitCategoryId: numericCategoryId,
+        accountName: accountName,
+        toAccountName: toAccountName,
+        tagNames: tagNames,
+      );
+      return AddTransactionParams(
+        amount: amount,
+        type: type,
+        category: categoryName,
+        note: note,
+        account: accountName,
+        toAccount: toAccountName,
+        tags: tagNames,
+        categoryId: resolved.categoryId,
+        accountId: resolved.accountId,
+        toAccountId: resolved.toAccountId,
+        tagIds: resolved.tagIds,
+      );
+    } catch (e) {
+      logger.warning('AppLink', '预解析手动记账参数失败，回退基础参数: $e');
+      return AddTransactionParams(
+        amount: amount,
+        type: type,
+        note: note,
+        categoryId: numericCategoryId,
+      );
     }
   }
 
