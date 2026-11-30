@@ -19,10 +19,109 @@ typedef AutoCaptureTextExtractor = Future<List<BillInfo>> Function({
 });
 typedef AutoCaptureWidgetRefresher = Future<void> Function();
 
+enum AutoCapturePermissionKind {
+  accessibility('accessibility'),
+  notification('notification'),
+  overlay('overlay'),
+  battery('battery'),
+  appInfo('app_info');
+
+  const AutoCapturePermissionKind(this.wireName);
+  final String wireName;
+}
+
+class AutoCapturePermissionsStatus {
+  const AutoCapturePermissionsStatus({
+    required this.accessibility,
+    required this.notification,
+    required this.overlay,
+    required this.battery,
+    required this.sdkInt,
+  });
+
+  final bool accessibility;
+  final bool notification;
+  final bool overlay;
+  final bool battery;
+  final int sdkInt;
+
+  factory AutoCapturePermissionsStatus.fromMap(Map<Object?, Object?>? raw) {
+    return AutoCapturePermissionsStatus(
+      accessibility: raw?['accessibility'] == true,
+      notification: raw?['notification'] == true,
+      overlay: raw?['overlay'] == true,
+      battery: raw?['battery'] == true,
+      sdkInt: (raw?['sdkInt'] as num?)?.toInt() ?? 33,
+    );
+  }
+}
+
+class AutoCaptureSettingsState {
+  static const String sourceBankNotifications = 'bank_notifications';
+  static const List<String> defaultMonitoredPackages = <String>[
+    'com.tencent.mm',
+    'com.eg.android.AlipayGphone',
+    'com.unionpay',
+    'com.sankuai.meituan',
+    'com.jingdong.app.mall',
+    sourceBankNotifications,
+  ];
+
+  const AutoCaptureSettingsState({
+    required this.masterEnabled,
+    required this.autoConfirmEnabled,
+    required this.monitoredPackages,
+  });
+
+  factory AutoCaptureSettingsState.defaults() {
+    return const AutoCaptureSettingsState(
+      masterEnabled: true,
+      autoConfirmEnabled: true,
+      monitoredPackages: defaultMonitoredPackages,
+    );
+  }
+
+  final bool masterEnabled;
+  final bool autoConfirmEnabled;
+  final List<String> monitoredPackages;
+
+  factory AutoCaptureSettingsState.fromMap(Map<Object?, Object?>? raw) {
+    if (raw == null) return AutoCaptureSettingsState.defaults();
+    final rawList = raw['monitoredPackages'];
+    final packages = rawList is List
+        ? rawList.whereType<String>().map((s) => s.trim()).where((s) => s.isNotEmpty).toList()
+        : List<String>.from(defaultMonitoredPackages);
+    return AutoCaptureSettingsState(
+      masterEnabled: raw['masterEnabled'] as bool? ?? true,
+      autoConfirmEnabled: raw['autoConfirmEnabled'] as bool? ?? true,
+      monitoredPackages: packages,
+    );
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'masterEnabled': masterEnabled,
+        'autoConfirmEnabled': autoConfirmEnabled,
+        'monitoredPackages': monitoredPackages,
+      };
+
+  AutoCaptureSettingsState copyWith({
+    bool? masterEnabled,
+    bool? autoConfirmEnabled,
+    List<String>? monitoredPackages,
+  }) {
+    return AutoCaptureSettingsState(
+      masterEnabled: masterEnabled ?? this.masterEnabled,
+      autoConfirmEnabled: autoConfirmEnabled ?? this.autoConfirmEnabled,
+      monitoredPackages: monitoredPackages ?? this.monitoredPackages,
+    );
+  }
+}
+
 class AutoCaptureChannel {
   static const String channelName = 'com.tntlikely.beecount/auto_capture';
   static const Duration defaultAiTimeout = Duration(milliseconds: 3000);
   static const String _tag = 'AutoCaptureChannel';
+  static const MethodChannel _defaultChannel = MethodChannel(channelName);
 
   static AutoCaptureChannel? _instance;
   static AutoCaptureWidgetRefresher? _widgetRefresher;
@@ -41,7 +140,7 @@ class AutoCaptureChannel {
     this._customExtractor,
     this._aiTimeout = defaultAiTimeout,
     AutoCaptureRepository? repository,
-  })  : _channel = channel ?? const MethodChannel(channelName),
+  })  : _channel = channel ?? _defaultChannel,
         _isAiConfigured = isAiConfigured ??
             (() => AIProviderManager.isCapabilityConfigured(
                   AICapabilityType.text,
@@ -78,6 +177,59 @@ class AutoCaptureChannel {
     final current = _instance;
     if (current == null) return;
     await current.syncMetadataSnapshot();
+  }
+
+  static Future<AutoCapturePermissionsStatus> checkPermissions({
+    MethodChannel? channel,
+  }) async {
+    final target = channel ?? _instance?._channel ?? _defaultChannel;
+    final raw = await target.invokeMapMethod<Object?, Object?>('checkPermissions');
+    return AutoCapturePermissionsStatus.fromMap(raw);
+  }
+
+  static Future<bool> openPermissionSetting(
+    AutoCapturePermissionKind permission, {
+    MethodChannel? channel,
+  }) async {
+    final target = channel ?? _instance?._channel ?? _defaultChannel;
+    final ok = await target.invokeMethod<bool>(
+      'openPermissionSetting',
+      <String, dynamic>{'permission': permission.wireName},
+    );
+    return ok == true;
+  }
+
+  static Future<AutoCaptureSettingsState> getSettings({
+    MethodChannel? channel,
+  }) async {
+    final target = channel ?? _instance?._channel ?? _defaultChannel;
+    final raw = await target.invokeMapMethod<Object?, Object?>('getSettings');
+    return AutoCaptureSettingsState.fromMap(raw);
+  }
+
+  static Future<bool> updateSettings(
+    AutoCaptureSettingsState settings, {
+    MethodChannel? channel,
+  }) async {
+    final target = channel ?? _instance?._channel ?? _defaultChannel;
+    final ok = await target.invokeMethod<bool>('updateSettings', settings.toMap());
+    return ok == true;
+  }
+
+  static Future<bool> triggerSimulatedPayment({
+    MethodChannel? channel,
+  }) async {
+    final target = channel ?? _instance?._channel ?? _defaultChannel;
+    final ok = await target.invokeMethod<bool>(
+      'triggerTestOverlay',
+      const <String, dynamic>{
+        'simulatePipeline': true,
+        'rawText': '微信支付：您已向瑞幸咖啡付款18.50元',
+        'packageName': 'com.tencent.mm',
+        'title': '微信支付',
+      },
+    );
+    return ok == true;
   }
 
   @visibleForTesting
