@@ -23,6 +23,8 @@ class _FakeGateway implements AutoCaptureSettingsGateway {
   final List<AutoCapturePermissionKind> openedPermissions = [];
   final List<AutoCaptureSettingsState> savedSettings = [];
   int simulateCalls = 0;
+  int dismissTestCalls = 0;
+  Locale? lastSimulateLocale;
   int checkCalls = 0;
 
   @override
@@ -50,9 +52,15 @@ class _FakeGateway implements AutoCaptureSettingsGateway {
   }
 
   @override
-  Future<bool> triggerSimulatedPayment() async {
+  Future<bool> triggerSimulatedPayment({Locale? locale}) async {
     simulateCalls++;
+    lastSimulateLocale = locale;
     return simulateResult;
+  }
+
+  @override
+  Future<void> dismissTestOverlay() async {
+    dismissTestCalls++;
   }
 }
 
@@ -244,8 +252,50 @@ void main() {
     await tester.tap(simBtn);
     await tester.pumpAndSettle();
     expect(gateway.simulateCalls, 2);
+    expect(gateway.lastSimulateLocale, const Locale('zh'));
     expect(find.text(l.autoCaptureSimulateManualToast), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('模拟测试悬浮窗在退到后台或返回离开页面时自动关闭', (tester) async {
+    final gateway = _FakeGateway(
+      permissions: const AutoCapturePermissionsStatus(
+        accessibility: true,
+        notification: true,
+        overlay: true,
+        battery: true,
+        sdkInt: 36,
+      ),
+      settings: AutoCaptureSettingsState.defaults().copyWith(
+        autoConfirmEnabled: false,
+      ),
+    );
+
+    await pumpSettingsPage(tester, gateway: gateway, locale: const Locale('en'));
+    final simBtn = find.byKey(const ValueKey('auto-capture-simulate-btn'));
+    await tester.ensureVisible(simBtn);
+    await tester.tap(simBtn);
+    await tester.pumpAndSettle();
+    expect(gateway.simulateCalls, 1);
+    expect(gateway.lastSimulateLocale, const Locale('en'));
+    expect(gateway.dismissTestCalls, 0);
+
+    // Going to desktop / background dismisses active test overlay.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(gateway.dismissTestCalls, 1);
+
+    // Returning to foreground, re-triggering, and leaving page also dismisses test overlay.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.tap(simBtn);
+    await tester.pumpAndSettle();
+    expect(gateway.simulateCalls, 2);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(gateway.dismissTestCalls, 2);
     expect(tester.takeException(), isNull);
   });
 
