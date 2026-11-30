@@ -223,3 +223,32 @@
 - USB 真机实测（`NX741J`，序列号 `324753101270`，Android 16）：
   - `adb -s 324753101270 shell am instrument -w -r -e package com.tntlikely.beecount.autocapture com.tntlikely.beecount.custom.test/androidx.test.runner.AndroidJUnitRunner`：**21/21 用例全部通过**（`CaptureLayerTest` 3 + `DualModePersistenceTest` 4 + `OverlayManagerTest` 7 + `ParserEngineTest` 4 + `SettingsAndEndToEndTest` 3），0 失败、0 跳过。
   - 真机交互端到端走通：打开 `蜜蜂记账 Pro` → `我的` → `智能记账` → `自动记账（原生增强）`，验证四项权限状态实时显示（`悬浮窗权限：已开启`），点击「打开应用信息」成功拉起系统 `InstalledAppDetails` 并返回刷新；点击「模拟测试悬浮窗」后 Logcat 实测完整记录 `[PARSE]`（`瑞幸咖啡 18.5`）→ `[OVERLAY] shown` → 3.5 秒后 `[OVERLAY] confirmed mode=auto` → `[PERSIST] mode=flutter_channel`，切回「明细」首页实时渲染 `早餐 (瑞幸咖啡) -18.50`（`1笔`、`本月支出 ¥ 18.50`），测试完毕已通过私有备份完整还原设备数据。
+
+---
+
+## 8. 7.1 阶段：采集来源扩展与平台覆盖边界（含真机实测与截图）
+
+### 8.1 实测环境与隔离核验
+- **实测设备**：`NX741J`（USB 序列号 `324753101270`，Android 16，分辨率 `1216x2688`）。
+- **包名隔离**：主包 `com.tntlikely.beecount.custom`（应用名 `蜜蜂记账 Pro`），仪器测试包 `com.tntlikely.beecount.custom.test`；正式包 `com.tntlikely.beecount` 全程未触碰。
+- **备份与还原**：安装与真机测试前通过 `run-as com.tntlikely.beecount.custom` 对 `app_flutter/beecount.sqlite`（`278528` 字节）、`shared_prefs/` 与 `files/home_widget/` 制作会话外私有归档；测试结束后已收回临时 `RECEIVE_SMS` 权限并将设备数据精确还原至测试前状态（仅 App 独立本地验收，不涉及 Cloud 与双向同步）。
+
+### 8.2 实测结果摘要
+- **Android JVM 单元测试**（`.\gradlew.bat testDevDebugUnitTest --tests "com.tntlikely.beecount.autocapture.*"`）：**17/17 通过**（含 `CaptureRuleAndSmsUnitTest` 5 项新用例，0 失败 0 跳过）。
+- **Android 真机仪器测试**（`adb -s 324753101270 shell am instrument -w -r -e package com.tntlikely.beecount.autocapture com.tntlikely.beecount.custom.test/androidx.test.runner.AndroidJUnitRunner`）：**21/21 用例全部通过**，耗时 `4.929s`。
+- **Flutter 分析与测试**：`flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib test` 0 error；`flutter test --no-pub test/features/auto_capture test/widgets/v4_smart_billing_page_test.dart test/widgets/v4_smart_billing_geometry_test.dart test/widgets/v4_smart_billing_gallery_test.dart` **26/26 通过**。
+- **真机交互链路实测**：
+  1. 「智能记账」页正确展示「自动记账（原生增强）」入口；设置页展示 5 项权限状态（含「银行短信广播（可选）」）。
+  2. 点击「银行短信广播（可选）」成功弹出系统运行时权限弹窗（仅申请 `receive SMS`，不申请收件箱读取），授权后页面实时刷新为「已授权」。
+  3. 滚动展示 7 项监控来源（含「银行短信广播」）与「自定义采集规则」区块；点击「添加采集规则」→ 选用「拼多多」快捷预设（`com.xunmeng.pinduoduo`、双通道、关键词与金额正则）→ 保存后规则实时渲染并落盘至 `beecount_auto_capture_prefs.xml`（`custom_capture_rules_json`）。
+  4. 点击「模拟测试悬浮窗」后真机顶部弹出 `瑞幸咖啡 -¥18.50` 悬浮窗并完成 3.5 秒自动入账，Logcat 实测记录 `[PARSE]` → `[OVERLAY] shown` → `[OVERLAY] confirmed mode=auto` → `[PERSIST] mode=flutter_channel`。
+
+### 8.3 关键页面真机截图留档
+| 场景 | 截图文件 |
+|---|---|
+| 智能记账入口页 | [01_smart_billing_entry.png](screenshots/auto_capture_7_1/01_smart_billing_entry.png) |
+| 自动记账 5 项权限状态页（含可选短信广播） | [02_auto_capture_permissions.png](screenshots/auto_capture_7_1/02_auto_capture_permissions.png) |
+| 7 项来源、自定义采集规则空态与模拟测试按钮 | [03_auto_capture_sources_and_rules.png](screenshots/auto_capture_7_1/03_auto_capture_sources_and_rules.png) |
+| 添加采集规则弹窗（拼多多预设已填充） | [04_custom_rule_dialog.png](screenshots/auto_capture_7_1/04_custom_rule_dialog.png) |
+| 规则保存后的自定义采集规则列表 | [05_custom_rule_saved.png](screenshots/auto_capture_7_1/05_custom_rule_saved.png) |
+| 真机顶部模拟消费悬浮窗实况（瑞幸咖啡 `-¥18.50`） | [06_simulated_overlay.png](screenshots/auto_capture_7_1/06_simulated_overlay.png) |
