@@ -46,6 +46,10 @@ object AutoCaptureManager {
     const val METHOD_TRIGGER_TEST_OVERLAY = "triggerTestOverlay"
     const val METHOD_DISMISS_OVERLAY = "dismissOverlay"
     const val METHOD_HAS_OVERLAY_PERMISSION = "hasOverlayPermission"
+    const val METHOD_CHECK_PERMISSIONS = "checkPermissions"
+    const val METHOD_OPEN_PERMISSION_SETTING = "openPermissionSetting"
+    const val METHOD_GET_SETTINGS = "getSettings"
+    const val METHOD_UPDATE_SETTINGS = "updateSettings"
     const val AI_FALLBACK_THRESHOLD = 0.7f
     const val AI_TIMEOUT_MS = 3_000L
     const val COMMIT_TIMEOUT_MS = 5_000L
@@ -87,16 +91,22 @@ object AutoCaptureManager {
     }
 
     private val busListener: (RawPaymentEvent) -> Unit = { event ->
-        workerExecutor.execute {
-            val parsed = parse(
-                rawText = event.rawText,
-                packageName = event.packageName,
-                title = event.title,
-            )
-            lastParsedTransaction = parsed
-            logParseResult(event.packageName, parsed)
-            if (overlayEnabled && parsed.amount > 0.0) {
-                overlayManager?.show(parsed)
+        val ctx = appContext
+        if (ctx == null || AutoCaptureSettings.isMasterEnabled(ctx)) {
+            workerExecutor.execute {
+                val parsed = parse(
+                    rawText = event.rawText,
+                    packageName = event.packageName,
+                    title = event.title,
+                )
+                lastParsedTransaction = parsed
+                logParseResult(event.packageName, parsed)
+                if (overlayEnabled && parsed.amount > 0.0) {
+                    if (ctx != null) {
+                        overlayManager?.autoConfirmEnabled = AutoCaptureSettings.isAutoConfirmEnabled(ctx)
+                    }
+                    overlayManager?.show(parsed)
+                }
             }
         }
     }
@@ -105,10 +115,12 @@ object AutoCaptureManager {
         val safeAppContext = context.applicationContext
         appContext = safeAppContext
         CaptureEventBus.configureTestMode(safeAppContext)
+        val autoConfirm = AutoCaptureSettings.isAutoConfirmEnabled(safeAppContext)
         if (overlayManager == null) {
             synchronized(this) {
                 if (overlayManager == null) {
                     overlayManager = AutoRecordOverlayManager(safeAppContext).apply {
+                        autoConfirmEnabled = autoConfirm
                         onConfirm = { tx ->
                             onTransactionConfirmed?.invoke(tx)
                             if (autoPersistOnConfirm) {
@@ -121,6 +133,7 @@ object AutoCaptureManager {
                 }
             }
         }
+        overlayManager?.autoConfirmEnabled = autoConfirm
         if (busRegistered.compareAndSet(false, true)) {
             CaptureEventBus.addListener(busListener)
             CaptureEventBus.logLifecycle(MODULE_TAG, "AutoCaptureManager initialized")
@@ -129,10 +142,11 @@ object AutoCaptureManager {
 
     fun attachFlutterEngine(context: Context, messenger: BinaryMessenger) {
         init(context)
+        val safeAppContext = context.applicationContext
         val channel = MethodChannel(messenger, CHANNEL_NAME)
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
-                METHOD_TRIGGER_TEST_OVERLAY -> result.success(showTestOverlay(parseTestOverlayArgs(call.arguments)))
+                METHOD_TRIGGER_TEST_OVERLAY -> handleSimulatePayment(call.arguments, result)
                 METHOD_DISMISS_OVERLAY -> {
                     dismissOverlay()
                     result.success(true)
@@ -141,7 +155,30 @@ object AutoCaptureManager {
                     result.success(overlayManager?.canDrawOverlays() == true)
                 }
                 METHOD_GET_METADATA_SNAPSHOT -> {
-                    result.success(cacheMetadataSnapshot(context.applicationContext, call.arguments))
+                    result.success(cacheMetadataSnapshot(safeAppContext, call.arguments))
+                }
+                METHOD_CHECK_PERMISSIONS -> {
+                    result.success(AutoCaptureSettings.checkPermissions(safeAppContext))
+                }
+                METHOD_OPEN_PERMISSION_SETTING -> {
+                    val perm = when (val args = call.arguments) {
+                        is String -> args
+                        is Map<*, *> -> args["permission"] as? String
+                        else -> null
+                    }
+                    result.success(perm != null && AutoCaptureSettings.openPermissionSetting(safeAppContext, perm))
+                }
+                METHOD_GET_SETTINGS -> {
+                    result.success(AutoCaptureSettings.loadState(safeAppContext).toMap())
+                }
+                METHOD_UPDATE_SETTINGS -> {
+                    val saved = AutoCaptureSettings.saveFromArgs(safeAppContext, call.arguments)
+                    if (saved != null) {
+                        overlayManager?.autoConfirmEnabled = saved.autoConfirmEnabled
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -199,6 +236,46 @@ object AutoCaptureManager {
         note = "瑞幸咖啡",
         confidence = 0.9f,
     )
+
+    private fun handleSimulatePayment(arguments: Any?, result: MethodChannel.Result) {
+        val args = arguments as? Map<*, *>
+        val rawText = (args?.get("rawText") as? String)?.trim().orEmpty()
+        val simulatePipeline = args?.get("simulatePipeline") as? Boolean == true
+        if (rawText.isEmpty() && !simulatePipeline) {
+            result.success(showTestOverlay(parseTestOverlayArgs(arguments)))
+            return
+        }
+
+        val ctx = appContext
+        if (ctx != null) {
+            init(ctx)
+        }
+        if (overlayManager?.canDrawOverlays() != true) {
+            result.success(false)
+            return
+        }
+
+        val effectiveText = rawText.ifEmpty { "微信支付：您已向瑞幸咖啡付款18.50元" }
+        val packageName = (args?.get("packageName") as? String)?.trim().orEmpty().ifEmpty { "com.tencent.mm" }
+        val title = (args?.get("title") as? String)?.trim()?.ifEmpty { null } ?: "微信支付"
+
+        workerExecutor.execute {
+            val parsed = parse(
+                rawText = effectiveText,
+                packageName = packageName,
+                title = title,
+            )
+            lastParsedTransaction = parsed
+            logParseResult(packageName, parsed)
+            mainHandler.post {
+                if (ctx != null) {
+                    overlayManager?.autoConfirmEnabled = AutoCaptureSettings.isAutoConfirmEnabled(ctx)
+                }
+                val shown = parsed.amount > 0.0 && (overlayManager?.show(parsed) == true)
+                result.success(shown)
+            }
+        }
+    }
 
     fun showTestOverlay(
         transaction: ParsedTransaction = defaultTestTransaction(),

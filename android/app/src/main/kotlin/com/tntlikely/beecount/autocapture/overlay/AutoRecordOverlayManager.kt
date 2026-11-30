@@ -189,16 +189,19 @@ internal object OverlayPresentationHelper {
         return result.toList()
     }
 
-    fun parseCachedList(rawJson: String?): List<String> {
+    fun parseCachedList(rawJson: String?): List<String> =
+        parseCachedListOrNull(rawJson).orEmpty()
+
+    fun parseCachedListOrNull(rawJson: String?): List<String>? {
         val text = rawJson?.trim().orEmpty()
-        if (!text.startsWith("[") || !text.endsWith("]")) return emptyList()
+        if (!text.startsWith("[") || !text.endsWith("]")) return null
         val result = ArrayList<String>()
         var i = 1
         val end = text.length - 1
         while (i < end) {
             while (i < end && (text[i].isWhitespace() || text[i] == ',')) i++
             if (i >= end) break
-            if (text[i] != '"') return emptyList()
+            if (text[i] != '"') return null
             i++
             val sb = StringBuilder()
             var closed = false
@@ -225,7 +228,7 @@ internal object OverlayPresentationHelper {
                     sb.append(ch)
                 }
             }
-            if (!closed) return emptyList()
+            if (!closed) return null
             val clean = sb.toString().trim()
             if (clean.isNotEmpty()) result.add(clean)
         }

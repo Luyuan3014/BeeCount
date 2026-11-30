@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.tntlikely.beecount.autocapture.AutoCaptureManager
+import com.tntlikely.beecount.autocapture.AutoCaptureSettings
 
 class PaymentAccessibilityService : AccessibilityService() {
 
@@ -30,7 +31,7 @@ class PaymentAccessibilityService : AccessibilityService() {
         }
 
         val eventPackage = currentEvent.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
-        if (eventPackage !in MONITORED_PACKAGES) {
+        if (eventPackage !in MONITORED_PACKAGES || !AutoCaptureSettings.isCaptureAllowed(applicationContext, eventPackage, CaptureSource.ACCESSIBILITY)) {
             return
         }
 
@@ -76,7 +77,7 @@ class PaymentAccessibilityService : AccessibilityService() {
         } ?: return
 
         val rootPackage = root.packageName?.toString()?.takeIf { it.isNotBlank() } ?: expectedPackage
-        if (rootPackage !in MONITORED_PACKAGES) {
+        if (rootPackage !in MONITORED_PACKAGES || !AutoCaptureSettings.isCaptureAllowed(applicationContext, rootPackage, CaptureSource.ACCESSIBILITY)) {
             return
         }
 

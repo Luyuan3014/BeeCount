@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.tntlikely.beecount.autocapture.AutoCaptureManager
+import com.tntlikely.beecount.autocapture.AutoCaptureSettings
 
 class PaymentNotificationService : NotificationListenerService() {
 
@@ -23,6 +24,7 @@ class PaymentNotificationService : NotificationListenerService() {
         val statusBarNotification = sbn ?: return
         val pkg = statusBarNotification.packageName?.takeIf { it.isNotBlank() } ?: return
         if (pkg == packageName) return
+        if (!AutoCaptureSettings.isCaptureAllowed(applicationContext, pkg, CaptureSource.NOTIFICATION)) return
 
         val notification = statusBarNotification.notification ?: return
         val blockedFlags = Notification.FLAG_ONGOING_EVENT or Notification.FLAG_GROUP_SUMMARY
