@@ -5,6 +5,7 @@ import 'package:beecount/pages/settings/smart_billing/bindings/smart_billing_ent
 import 'package:beecount/pages/settings/smart_billing_page.dart';
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -311,6 +312,224 @@ void main() {
     await tester.tap(entry);
     await tester.pumpAndSettle();
     expect(find.byType(AutoCaptureSettingsPage), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('可选短信权限、自定义规则增删改查与正则校验', (tester) async {
+    final gateway = _FakeGateway(
+      permissions: const AutoCapturePermissionsStatus(
+        accessibility: true,
+        notification: true,
+        overlay: true,
+        battery: true,
+        sdkInt: 35,
+        sms: false,
+      ),
+      settings: AutoCaptureSettingsState.defaults(),
+    );
+
+    await pumpSettingsPage(tester, gateway: gateway);
+    final l = AppLocalizations.of(
+        tester.element(find.byType(AutoCaptureSettingsPage)));
+
+    // 5th permission row (SMS)
+    expect(find.text(l.autoCaptureStatusOptionalNotGranted), findsOneWidget);
+    final smsPerm = find.byKey(const ValueKey('auto-capture-perm-sms'));
+    await tester.ensureVisible(smsPerm);
+    gateway.permissions = const AutoCapturePermissionsStatus(
+      accessibility: true,
+      notification: true,
+      overlay: true,
+      battery: true,
+      sdkInt: 35,
+      sms: true,
+    );
+    await tester.tap(smsPerm);
+    await tester.pumpAndSettle();
+    expect(gateway.openedPermissions, contains(AutoCapturePermissionKind.sms));
+    expect(find.text(l.autoCaptureStatusGranted), findsOneWidget);
+
+    // 7th monitored source (SMS broadcast)
+    final smsSource =
+        find.byKey(const ValueKey('auto-capture-app-sms_broadcast'));
+    await tester.ensureVisible(smsSource);
+    await tester.tap(smsSource);
+    await tester.pumpAndSettle();
+    expect(
+      gateway.savedSettings.last.monitoredPackages,
+      isNot(contains(AutoCaptureSettingsState.sourceSmsBroadcast)),
+    );
+
+    // Empty custom rules hint -> add rule via preset + invalid regex check -> save
+    expect(find.text(l.autoCaptureCustomRulesEmpty), findsOneWidget);
+    final addBtn = find.byKey(const ValueKey('auto-capture-add-rule-btn'));
+    await tester.ensureVisible(addBtn);
+    await tester.tap(addBtn);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('auto-capture-preset-pdd')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('auto-capture-rule-amount-regex-input')),
+      '([unclosed',
+    );
+    await tester.tap(find.byKey(const ValueKey('auto-capture-rule-save-btn')));
+    await tester.pumpAndSettle();
+    expect(find.text(l.autoCaptureRuleErrorRegex), findsOneWidget);
+
+    // Fix regex and save
+    await tester.enterText(
+      find.byKey(const ValueKey('auto-capture-rule-amount-regex-input')),
+      r'实付([0-9]+\.[0-9]+)',
+    );
+    await tester.tap(find.byKey(const ValueKey('auto-capture-rule-save-btn')));
+    await tester.pumpAndSettle();
+
+    expect(gateway.savedSettings.last.customRules, hasLength(1));
+    final addedRule = gateway.savedSettings.last.customRules.single;
+    expect(addedRule.packageName, 'com.xunmeng.pinduoduo');
+    expect(addedRule.channel, CustomCaptureChannel.both);
+    expect(find.byKey(ValueKey('auto-capture-rule-row-${addedRule.id}')),
+        findsOneWidget);
+
+    // Tap rule row to edit name and persist
+    await tester.tap(find.byKey(ValueKey('auto-capture-rule-row-${addedRule.id}')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('auto-capture-rule-name-input')),
+      '拼多多旗舰店',
+    );
+    await tester.tap(find.byKey(const ValueKey('auto-capture-rule-save-btn')));
+    await tester.pumpAndSettle();
+    expect(gateway.savedSettings.last.customRules.single.name, '拼多多旗舰店');
+
+    // Toggle rule off and delete
+    final toggle =
+        find.byKey(ValueKey('auto-capture-rule-toggle-${addedRule.id}'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(gateway.savedSettings.last.customRules.single.enabled, isFalse);
+
+    final del =
+        find.byKey(ValueKey('auto-capture-rule-delete-${addedRule.id}'));
+    await tester.ensureVisible(del);
+    await tester.tap(del);
+    await tester.pumpAndSettle();
+    expect(gateway.savedSettings.last.customRules, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('自定义规则弹窗在320px深色1.4x下无溢出', (tester) async {
+    final gateway = _FakeGateway(
+      permissions: const AutoCapturePermissionsStatus(
+        accessibility: true,
+        notification: true,
+        overlay: true,
+        battery: true,
+        sdkInt: 35,
+      ),
+      settings: AutoCaptureSettingsState.defaults().copyWith(
+        customRules: const [
+          CustomCaptureRule(
+            id: 'r1',
+            name: 'Long Custom Payment Rule Name',
+            packageName: 'com.xunmeng.pinduoduo',
+            keywords: ['Payment successful', 'Paid'],
+          ),
+        ],
+      ),
+    );
+
+    await pumpSettingsPage(
+      tester,
+      gateway: gateway,
+      locale: const Locale('en'),
+      brightness: Brightness.dark,
+      size: const Size(320, 568),
+      textScale: 1.4,
+    );
+    final addBtn = find.byKey(const ValueKey('auto-capture-add-rule-btn'));
+    await tester.ensureVisible(addBtn);
+    await tester.tap(addBtn);
+    await tester.pumpAndSettle();
+    expect(find.byType(BeeDialog), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('iOS平台智能记账入口展示等价快捷指令自动化页面', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final gateway = _FakeGateway(
+      permissions: const AutoCapturePermissionsStatus(
+        accessibility: false,
+        notification: false,
+        overlay: false,
+        battery: false,
+        sdkInt: 35,
+      ),
+      settings: AutoCaptureSettingsState.defaults(),
+    );
+
+    tester.view.physicalSize = const Size(398, 960);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          smartBillingAvailabilityProvider.overrideWithValue(
+            const SmartBillingAvailability(android: false, googlePlay: false),
+          ),
+          autoCaptureSettingsGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: MaterialApp(
+          theme: beeTheme(),
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const SmartBillingPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final smartL =
+        AppLocalizations.of(tester.element(find.byType(SmartBillingPage)));
+    final iosEntry =
+        find.widgetWithText(BeeMenuRow, smartL.autoCaptureIosEntryTitle);
+    expect(iosEntry, findsOneWidget);
+    await tester.ensureVisible(iosEntry);
+    await tester.tap(iosEntry);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AutoCaptureSettingsPage), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('auto-capture-ios-boundary-card')),
+      findsOneWidget,
+    );
+    expect(find.text('beecount://auto-billing?text='), findsOneWidget);
+    expect(gateway.checkCalls, 0);
+
+    String? copiedText;
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copiedText = (call.arguments as Map)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+
+    final copyBtn = find.byKey(const ValueKey('auto-capture-ios-copy-url'));
+    await tester.ensureVisible(copyBtn);
+    await tester.tap(copyBtn);
+    await tester.pumpAndSettle();
+    expect(copiedText, 'beecount://auto-billing?text=');
+    final pageL = AppLocalizations.of(
+        tester.element(find.byType(AutoCaptureSettingsPage)));
+    expect(find.text(pageL.autoCaptureIosLinkCopied), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
     expect(tester.takeException(), isNull);
   });
 }
