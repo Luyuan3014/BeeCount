@@ -19,6 +19,28 @@ class AutoCaptureRepository {
   static const String pendingNativeWritesPrefKey = 'has_pending_native_writes';
   static const Duration dedupWindow = Duration(seconds: 10);
   static const double _amountEpsilon = 0.0001;
+  static const List<Set<String>> _categorySynonymGroups = [
+    {'餐饮', '餐飲', 'dining', 'food'},
+    {'交通', 'transport'},
+    {'购物', '購物', 'shopping'},
+    {'日用', '日用品', 'daily goods', 'daily'},
+    {'娱乐', '娛樂', 'entertainment'},
+    {'医疗', '醫療', 'medical'},
+    {'通讯', '通訊', 'communication'},
+    {'住房', 'housing'},
+    {'服饰', '服飾', '服装', '服裝', 'clothing'},
+    {'美容', 'beauty'},
+    {'数码', '數碼', 'digital'},
+    {'教育', 'education'},
+    {'运动', '運動', 'sports'},
+    {'快递', '快遞', 'express'},
+    {'退款', 'refund'},
+    {'收红包', '收紅包', 'receive red packet'},
+    {'工资', '工資', 'salary'},
+    {'报销', '報銷', 'reimbursement'},
+    {'理财', '理財', 'investment'},
+    {'其他', '其它', 'other', 'others', 'misc'},
+  ];
   static final RegExp _cardSuffixRegex =
       RegExp(r'(?:尾号|[（(]|^|\D)(\d{4})(?:[)）]|\D|$)');
 
@@ -337,6 +359,29 @@ class AutoCaptureRepository {
         }
       }
 
+      for (final group in _categorySynonymGroups) {
+        if (!group.contains(target)) continue;
+        for (final cat in usable) {
+          if (group.contains(cat.name.trim().toLowerCase())) {
+            return cat.id;
+          }
+        }
+        for (final parent in topLevel) {
+          if (!group.contains(parent.name.trim().toLowerCase())) continue;
+          final children =
+              usable.where((c) => c.parentId == parent.id).toList();
+          if (children.isNotEmpty) {
+            final child = CategoryMatcher.matchChild(
+              parent: parent.name,
+              children: children,
+              note: effectiveNote,
+              sourceText: merchant,
+            );
+            return (child ?? children.first).id;
+          }
+        }
+      }
+
       for (final cat in usable) {
         final name = cat.name.trim().toLowerCase();
         if (name.contains(target) || target.contains(name)) {
@@ -547,8 +592,10 @@ class AutoCaptureRepository {
     final clean = raw?.trim() ?? '';
     if (clean.isEmpty ||
         clean == '默认账户' ||
+        clean == '預設帳戶' ||
         clean == 'Default Account' ||
         clean == '转入账户' ||
+        clean == '轉入帳戶' ||
         clean == 'To account') {
       return '';
     }
@@ -608,14 +655,27 @@ class AutoCaptureRepository {
 
     const aliasMap = <String, List<String>>{
       '微信': ['微信', 'wechat'],
+      'wechat': ['微信', 'wechat'],
       '微信支付': ['微信', 'wechat'],
       '微信钱包': ['微信', 'wechat'],
       '零钱': ['微信', 'wechat'],
       '零钱通': ['微信', 'wechat'],
-      '支付宝': ['支付宝', 'alipay'],
+      '支付宝': ['支付宝', '支付寶', 'alipay'],
+      '支付寶': ['支付宝', '支付寶', 'alipay'],
+      'alipay': ['支付宝', '支付寶', 'alipay'],
       '余额宝': ['支付宝', 'alipay'],
       '花呗': ['支付宝', 'alipay', '花呗'],
-      '云闪付': ['云闪付', '银联', 'unionpay'],
+      '花唄': ['支付宝', 'alipay', '花呗', '花唄'],
+      'huabei': ['支付宝', 'alipay', '花呗', 'huabei'],
+      '云闪付': ['云闪付', '雲閃付', '银联', 'unionpay'],
+      '雲閃付': ['云闪付', '雲閃付', '银联', 'unionpay'],
+      'unionpay': ['云闪付', '雲閃付', '银联', 'unionpay'],
+      '现金': ['现金', '現金', 'cash'],
+      '現金': ['现金', '現金', 'cash'],
+      'cash': ['现金', '現金', 'cash'],
+      '银行卡': ['银行卡', '銀行卡', 'bank card', 'debit_card'],
+      '銀行卡': ['银行卡', '銀行卡', 'bank card', 'debit_card'],
+      'bank card': ['银行卡', '銀行卡', 'bank card', 'debit_card'],
     };
     for (final entry in aliasMap.entries) {
       if (target.contains(entry.key)) {
@@ -630,12 +690,15 @@ class AutoCaptureRepository {
       }
     }
 
-    if (target.contains('信用卡')) {
+    if (target.contains('信用卡') || target.contains('credit card')) {
       for (final acc in pool) {
         if (acc.type.toLowerCase() == 'credit_card') return acc;
       }
     }
-    if (target.contains('储蓄卡') || target.contains('借记卡')) {
+    if (target.contains('储蓄卡') ||
+        target.contains('儲蓄卡') ||
+        target.contains('借记卡') ||
+        target.contains('debit card')) {
       for (final acc in pool) {
         if (acc.type.toLowerCase() == 'debit_card') return acc;
       }
