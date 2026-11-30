@@ -73,6 +73,19 @@ class ParserEngineUnitTest {
         assertEquals("购物", unionPay.categoryHint)
         assertEquals(0.9f, unionPay.confidence, 0.001f)
 
+        val englishSimulated = RegexTransactionParser.parse(
+            rawText = "WeChat Pay: Paid ¥18.50 to Luckin Coffee",
+            packageName = "com.tencent.mm",
+            title = "WeChat Pay",
+        )
+        assertEquals(ParsedTransaction.TYPE_EXPENSE, englishSimulated.type)
+        assertEquals(18.50, englishSimulated.amount, 0.001)
+        assertEquals("Luckin Coffee", englishSimulated.merchant)
+        assertEquals("微信", englishSimulated.accountHint)
+        assertEquals("餐饮", englishSimulated.categoryHint)
+        assertEquals(listOf("瑞幸"), englishSimulated.tags)
+        assertEquals(0.9f, englishSimulated.confidence, 0.001f)
+
         val wechatNoMerchant = RegexTransactionParser.parse(
             rawText = "【微信支付】消费18.50元",
             packageName = "com.tencent.mm",
