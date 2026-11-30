@@ -42,14 +42,16 @@ class AutoCaptureRepository {
 
     final amount = rawAmount.abs();
     final rawType = (rawArgs['type'] as String?)?.trim().toLowerCase();
-    final type = rawType == 'income' ? 'income' : 'expense';
+    final type = switch (rawType) {
+      'income' => 'income',
+      'transfer' => 'transfer',
+      _ => 'expense',
+    };
     final merchant = (rawArgs['merchant'] as String?)?.trim() ?? '';
     final categoryName = (rawArgs['categoryName'] as String?)?.trim() ?? '';
-    final rawAccountName = (rawArgs['accountName'] as String?)?.trim() ?? '';
-    final accountName =
-        (rawAccountName == '默认账户' || rawAccountName == 'Default Account')
-            ? ''
-            : rawAccountName;
+    final accountName = _normalizeAccountPlaceholder(rawArgs['accountName'] as String?);
+    final toAccountName = _normalizeAccountPlaceholder(rawArgs['toAccountName'] as String?);
+    final tagNames = _extractTagNames(rawArgs['tags']);
     final rawNote = (rawArgs['note'] as String?)?.trim() ?? '';
     final effectiveNote = rawNote.isNotEmpty ? rawNote : merchant;
     final normalizedNote = effectiveNote.isEmpty ? null : effectiveNote;
@@ -80,13 +82,18 @@ class AutoCaptureRepository {
         return true;
       }
 
-      final categoryId = await _matchCategoryId(
-        repo: repo,
-        type: type,
-        categoryName: categoryName,
-        merchant: merchant,
-        effectiveNote: effectiveNote,
-      );
+      final int? categoryId;
+      if (type == 'transfer') {
+        categoryId = (await repo.getTransferCategory()).id;
+      } else {
+        categoryId = await _matchCategoryId(
+          repo: repo,
+          type: type,
+          categoryName: categoryName,
+          merchant: merchant,
+          effectiveNote: effectiveNote,
+        );
+      }
 
       final ledger = await repo.getLedgerById(ledgerId);
       final ledgerBase =
@@ -99,7 +106,19 @@ class AutoCaptureRepository {
         type: type,
         accountName: accountName,
         ledgerBase: ledgerBase,
+        allowDefaultFallback: type != 'transfer',
       );
+      final fromAccountCurrency = accountId == null
+          ? null
+          : (await repo.getAccount(accountId))?.currency.trim().toUpperCase();
+      final toAccountId = type == 'transfer'
+          ? await _matchToAccountId(
+              repo: repo,
+              toAccountName: toAccountName,
+              fromAccountId: accountId,
+              expectedCurrency: fromAccountCurrency ?? ledgerBase,
+            )
+          : null;
 
       final txId = await repo.addTransaction(
         ledgerId: ledgerId,
@@ -107,19 +126,28 @@ class AutoCaptureRepository {
         amount: amount,
         categoryId: categoryId,
         accountId: accountId,
+        toAccountId: toAccountId,
         happenedAt: happenedAt,
         note: normalizedNote,
+        currencyCode: fromAccountCurrency,
+      );
+
+      final tagsAttached = await _attachTagsToTransaction(
+        repo: repo,
+        transactionId: txId,
+        tagNames: tagNames,
       );
 
       await TxAuthorService.markCreatedC(_container, txId);
       await refreshAfterTransactionChange(
         ledgerId: ledgerId,
         triggerSync: triggerSync,
+        tagsChanged: tagsAttached,
       );
 
       logger.info(
         _tag,
-        '自动记账落库成功: id=$txId ledger=$ledgerId type=$type amount=$amount catId=$categoryId acctId=$accountId',
+        '自动记账落库成功: id=$txId ledger=$ledgerId type=$type amount=$amount catId=$categoryId acctId=$accountId toAcctId=$toAccountId tags=$tagNames',
       );
       return true;
     } catch (e, st) {
@@ -146,12 +174,15 @@ class AutoCaptureRepository {
 
       db.notifyUpdates({
         d.TableUpdate.onTable(db.transactions, kind: d.UpdateKind.insert),
+        d.TableUpdate.onTable(db.tags, kind: d.UpdateKind.insert),
+        d.TableUpdate.onTable(db.transactionTags, kind: d.UpdateKind.insert),
       });
 
       await refreshAfterTransactionChange(
         ledgerId: ledgerId,
         triggerSync: triggerSync,
         clearPreviewCache: true,
+        tagsChanged: true,
       );
 
       logger.info(_tag, '已消化后台原生直写脏标记并刷新全局状态: ledger=$ledgerId');
@@ -166,9 +197,13 @@ class AutoCaptureRepository {
     required int ledgerId,
     bool triggerSync = true,
     bool clearPreviewCache = false,
+    bool tagsChanged = false,
   }) async {
     if (clearPreviewCache) {
       _container.read(homeStartupPreviewHandoffProvider).clear();
+    }
+    if (tagsChanged) {
+      _container.read(tagListRefreshProvider.notifier).state++;
     }
     _container.read(cachedTransactionsProvider.notifier).state = null;
     _container.invalidate(countsForLedgerProvider(ledgerId));
@@ -194,6 +229,9 @@ class AutoCaptureRepository {
     final expenseCats = await repo.getUsableCategories('expense');
     final incomeCats = await repo.getUsableCategories('income');
     final accounts = await repo.getAllAccounts();
+    final tags = await repo.getAllTags();
+    final prefs = await SharedPreferences.getInstance();
+    final autoTagsEnabled = prefs.getBool('smartBillingAutoTags') ?? true;
 
     final tracksCloudChanges =
         _container.read(activeCloudConfigProvider).valueOrNull?.tracksBeeCountChanges ??
@@ -206,6 +244,8 @@ class AutoCaptureRepository {
       'accounts': _uniqueNames(
         accounts.where((a) => !a.hidden).map((a) => a.name),
       ),
+      'tags': _uniqueNames(tags.map((t) => t.name)),
+      'autoTagsEnabled': autoTagsEnabled,
       'tracksCloudChanges': tracksCloudChanges,
     };
   }
@@ -328,6 +368,7 @@ class AutoCaptureRepository {
     required String type,
     required String accountName,
     required String ledgerBase,
+    bool allowDefaultFallback = true,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final enabled = prefs.getBool('account_feature_enabled') ?? true;
@@ -342,6 +383,8 @@ class AutoCaptureRepository {
       if (matched != null) return matched.id;
     }
 
+    if (!allowDefaultFallback) return null;
+
     final defaultKey = type == 'income'
         ? 'default_income_account_id'
         : 'default_expense_account_id';
@@ -355,6 +398,175 @@ class AutoCaptureRepository {
       }
     }
     return null;
+  }
+
+  Future<int?> _matchToAccountId({
+    required BaseRepository repo,
+    required String toAccountName,
+    required int? fromAccountId,
+    required String expectedCurrency,
+  }) async {
+    if (toAccountName.isEmpty) return null;
+    final prefs = await SharedPreferences.getInstance();
+    final enabled = prefs.getBool('account_feature_enabled') ?? true;
+    if (!enabled) return null;
+
+    final allAccounts = await repo.getAllAccounts();
+    final pool = allAccounts
+        .where((a) =>
+            !a.hidden &&
+            a.id != fromAccountId &&
+            a.currency.trim().toUpperCase() == expectedCurrency)
+        .toList(growable: false);
+    return matchAccountByHint(pool, toAccountName)?.id;
+  }
+
+  Future<List<int>> _resolveOrCreateTagIds(
+    BaseRepository repo,
+    List<String> tagNames,
+  ) async {
+    if (tagNames.isEmpty) return const <int>[];
+    final existing = await repo.getAllTags();
+    final byLower = <String, Tag>{
+      for (final t in existing) t.name.trim().toLowerCase(): t,
+    };
+    final tagIds = <int>[];
+    var createdAny = false;
+    for (final name in tagNames) {
+      final hit = byLower[name.toLowerCase()];
+      if (hit != null) {
+        if (!tagIds.contains(hit.id)) tagIds.add(hit.id);
+        continue;
+      }
+      try {
+        final newId = await repo.upsertTag(name: name);
+        createdAny = true;
+        if (!tagIds.contains(newId)) tagIds.add(newId);
+      } catch (e) {
+        logger.warning(_tag, '自动创建标签 "$name" 失败: $e');
+      }
+    }
+    if (createdAny) {
+      _container.read(tagListRefreshProvider.notifier).state++;
+    }
+    return tagIds;
+  }
+
+  Future<bool> _attachTagsToTransaction({
+    required BaseRepository repo,
+    required int transactionId,
+    required List<String> tagNames,
+  }) async {
+    if (tagNames.isEmpty) return false;
+    final tagIds = await _resolveOrCreateTagIds(repo, tagNames);
+    if (tagIds.isEmpty) return false;
+    await repo.updateTransactionTags(
+      transactionId: transactionId,
+      tagIds: tagIds,
+    );
+    return true;
+  }
+
+  /// Resolve human-readable overlay/deep-link hints into editor initial IDs.
+  Future<({
+    int? categoryId,
+    int? accountId,
+    int? toAccountId,
+    List<int>? tagIds,
+  })> resolveNewTransactionPrefill({
+    required String type,
+    String? categoryName,
+    int? explicitCategoryId,
+    String? accountName,
+    String? toAccountName,
+    List<String>? tagNames,
+  }) async {
+    final repo = _container.read(repositoryProvider);
+    final ledgerId = await _resolveActiveLedgerId(repo);
+    final ledger = ledgerId == null ? null : await repo.getLedgerById(ledgerId);
+    final ledgerBase = (ledger != null && ledger.currency.trim().isNotEmpty)
+        ? ledger.currency.trim().toUpperCase()
+        : 'CNY';
+
+    int? resolvedCategoryId = explicitCategoryId;
+    final cleanCategory = categoryName?.trim() ?? '';
+    if (resolvedCategoryId == null &&
+        type != 'transfer' &&
+        cleanCategory.isNotEmpty) {
+      resolvedCategoryId = await _matchCategoryId(
+        repo: repo,
+        type: type == 'income' ? 'income' : 'expense',
+        categoryName: cleanCategory,
+        merchant: '',
+        effectiveNote: '',
+      );
+    }
+
+    final cleanAccount = _normalizeAccountPlaceholder(accountName);
+    final cleanToAccount = _normalizeAccountPlaceholder(toAccountName);
+    final allAccounts = await repo.getAllAccounts();
+    final pool = allAccounts.where((a) => !a.hidden).toList(growable: false);
+    final int? resolvedAccountId = cleanAccount.isEmpty
+        ? null
+        : matchAccountByHint(pool, cleanAccount)?.id;
+    String expectedCurrency = ledgerBase;
+    if (resolvedAccountId != null) {
+      for (final acc in pool) {
+        if (acc.id == resolvedAccountId && acc.currency.trim().isNotEmpty) {
+          expectedCurrency = acc.currency.trim().toUpperCase();
+          break;
+        }
+      }
+    }
+    final int? resolvedToAccountId =
+        (type == 'transfer' && cleanToAccount.isNotEmpty)
+            ? matchAccountByHint(
+                pool
+                    .where((a) =>
+                        a.id != resolvedAccountId &&
+                        a.currency.trim().toUpperCase() == expectedCurrency)
+                    .toList(growable: false),
+                cleanToAccount,
+              )?.id
+            : null;
+
+    final cleanTags = _extractTagNames(tagNames);
+    final List<int> resolvedTagIds = cleanTags.isEmpty
+        ? const <int>[]
+        : await _resolveOrCreateTagIds(repo, cleanTags);
+
+    return (
+      categoryId: resolvedCategoryId,
+      accountId: resolvedAccountId,
+      toAccountId: resolvedToAccountId,
+      tagIds: resolvedTagIds.isEmpty ? null : resolvedTagIds,
+    );
+  }
+
+  String _normalizeAccountPlaceholder(String? raw) {
+    final clean = raw?.trim() ?? '';
+    if (clean.isEmpty ||
+        clean == '默认账户' ||
+        clean == 'Default Account' ||
+        clean == '转入账户' ||
+        clean == 'To account') {
+      return '';
+    }
+    return clean;
+  }
+
+  List<String> _extractTagNames(dynamic raw) {
+    if (raw is! Iterable) return const <String>[];
+    final seen = <String>{};
+    final out = <String>[];
+    for (final item in raw) {
+      if (item is! String) continue;
+      final clean = item.trim();
+      if (clean.isNotEmpty && seen.add(clean)) {
+        out.add(clean);
+      }
+    }
+    return out;
   }
 
   @visibleForTesting
