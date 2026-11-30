@@ -1,5 +1,7 @@
 # BeeCount Android 原生无障碍自动记账开发指导书 (DEV_GUIDE.md)
 
+> 本机构建统一使用 `.\scripts\dev-build.ps1`（默认 arm64 单 ABI），构建环境与提速说明见 [BUILD_PERFORMANCE_ZH.md](docs/development/BUILD_PERFORMANCE_ZH.md)。
+
 ## 1. 项目定位与核心目标
 
 本项目基于开源跨平台记账应用 `TNT-Likely/BeeCount` 进行本地化增量开发。
@@ -16,7 +18,7 @@
    - 所有新增 Android 原生代码必须集中放在独立子包：`android/app/src/main/kotlin/com/tntlikely/beecount/autocapture/`。
    - 所有新增 Dart 胶水代码与设置页面必须集中放在：`lib/features/auto_capture/`。
    - 对原仓库已有文件的修改（如 `MainActivity.kt`、`AndroidManifest.xml`、设置页路由入口）必须控制在最小范围，方便日后 `git merge upstream/main` 同步上游 UI 更新。
-3. **分阶段门禁开发（Phased Gating）**：严格按照第 5 节的 `Phase 0` 至 `Phase 5` 顺序推进。**每次只允许执行一个 Phase**；每个阶段代码编写完成后，必须自行运行 `flutter analyze` 和 `flutter build apk --debug --flavor dev` 验证编译零报错，并输出阶段总结后停止，等待开发者确认再进入下一阶段。
+3. **分阶段门禁开发（Phased Gating）**：严格按照第 5 节的 `Phase 0` 至 `Phase 5` 顺序推进。**每次只允许执行一个 Phase**；每个阶段代码编写完成后，必须自行运行 `flutter analyze` 和 `.\scripts\dev-build.ps1` 验证编译零报错，并输出阶段总结后停止，等待开发者确认再进入下一阶段。
 4. **生命周期与防泄漏底线**：原生悬浮窗必须绑定 `ApplicationContext` 持有 `WindowManager`，关闭时必须做视图挂载状态检查并安全移除；无障碍节点树遍历必须做严格判空，防止异常退出导致服务崩溃。
 5. **不硬编码猜测 Schema**：任何涉及数据库字段名、时间戳精度（秒级/毫秒级）、金额存储格式（浮点数/整数分）的逻辑，必须严格以 `Phase 0` 审计出的实际源码为准。
 
@@ -118,7 +120,7 @@ lib/features/auto_capture/
   4. 将上述审计发现整理写入根目录 `AUDIT_NOTES.md`。
 - **阶段验收门禁（Gate 0）**：
   - 生成完整的 `AUDIT_NOTES.md`，未改动任何 Dart 业务逻辑。
-  - 执行 `flutter build apk --debug --flavor dev` 成功产出包名为 `*.custom` 的 APK。
+  - 执行 `.\scripts\dev-build.ps1` 成功产出包名为 `*.custom` 的 APK。
 
 ### Phase 1：原生双通道采集层与去重总线
 - **开发任务**：
@@ -127,7 +129,7 @@ lib/features/auto_capture/
   3. 实现 `PaymentNotificationService.kt`：监听微信支付、支付宝、云闪付及银行动账通知，捕获免密支付与后台代扣。
   4. 配置 `accessibility_service_config.xml` 并在 `AndroidManifest.xml` 中注册双服务及 `SYSTEM_ALERT_WINDOW` 权限。
 - **阶段验收门禁（Gate 1）**：
-  - `flutter build apk --debug --flavor dev` 编译通过，无权限声明冲突。
+  - `.\scripts\dev-build.ps1` 编译通过，无权限声明冲突。
   - Logcat 在测试模式下能正常打印采集与去重日志。
 
 ### Phase 2：混合语义解析引擎
