@@ -47,6 +47,11 @@ class MainActivity: FlutterFragmentActivity() {
         clearReadNotificationBadges()
     }
 
+    override fun onStop() {
+        AutoCaptureManager.dismissTestOverlay("activity_stopped")
+        super.onStop()
+    }
+
     private fun clearReadNotificationBadges() {
         try {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -570,6 +575,7 @@ class MainActivity: FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
+        AutoCaptureManager.dismissTestOverlay("activity_destroyed")
         super.onDestroy()
         stopScreenshotObserver()
     }

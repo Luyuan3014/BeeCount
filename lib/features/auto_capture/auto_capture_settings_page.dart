@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
 
 import 'package:beecount_ui/beecount_ui.dart';
@@ -20,7 +21,8 @@ abstract class AutoCaptureSettingsGateway {
   Future<bool> openPermissionSetting(AutoCapturePermissionKind permission);
   Future<AutoCaptureSettingsState> getSettings();
   Future<bool> updateSettings(AutoCaptureSettingsState settings);
-  Future<bool> triggerSimulatedPayment();
+  Future<bool> triggerSimulatedPayment({Locale? locale});
+  Future<void> dismissTestOverlay() async {}
 }
 
 class _ChannelAutoCaptureSettingsGateway implements AutoCaptureSettingsGateway {
@@ -76,11 +78,20 @@ class _ChannelAutoCaptureSettingsGateway implements AutoCaptureSettingsGateway {
   }
 
   @override
-  Future<bool> triggerSimulatedPayment() async {
+  Future<bool> triggerSimulatedPayment({Locale? locale}) async {
     try {
-      return await AutoCaptureChannel.triggerSimulatedPayment();
+      return await AutoCaptureChannel.triggerSimulatedPayment(locale: locale);
     } on MissingPluginException {
       return false;
+    }
+  }
+
+  @override
+  Future<void> dismissTestOverlay() async {
+    try {
+      await AutoCaptureChannel.dismissTestOverlay();
+    } on MissingPluginException {
+      // Safe no-op in pure widget tests without native host.
     }
   }
 }
@@ -112,6 +123,8 @@ class _AutoCaptureSettingsPageState
   bool _simulating = false;
   Object? _loadError;
   int _loadSeq = 0;
+  bool _hasActiveTestSimulation = false;
+  AutoCaptureSettingsGateway? _gateway;
 
   bool get _effectiveIsAndroid => widget.isAndroidOverride ?? !Platform.isIOS;
 
@@ -119,6 +132,7 @@ class _AutoCaptureSettingsPageState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _gateway = ref.read(autoCaptureSettingsGatewayProvider);
     if (_effectiveIsAndroid) {
       _loadAll();
     } else {
@@ -128,14 +142,29 @@ class _AutoCaptureSettingsPageState
 
   @override
   void dispose() {
+    _dismissTestOverlayIfNeeded();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_effectiveIsAndroid && state == AppLifecycleState.resumed && !_loading) {
+    if (!_effectiveIsAndroid) return;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _dismissTestOverlayIfNeeded();
+    } else if (state == AppLifecycleState.resumed && !_loading) {
       _refreshPermissions();
+    }
+  }
+
+  void _dismissTestOverlayIfNeeded() {
+    if (!_effectiveIsAndroid || !_hasActiveTestSimulation) return;
+    _hasActiveTestSimulation = false;
+    final gateway = _gateway;
+    if (gateway != null) {
+      unawaited(gateway.dismissTestOverlay());
     }
   }
 
@@ -254,9 +283,11 @@ class _AutoCaptureSettingsPageState
   Future<void> _simulateTestOverlay() async {
     if (_simulating) return;
     final l = AppLocalizations.of(context);
+    final locale = Localizations.maybeLocaleOf(context);
     setState(() => _simulating = true);
     try {
       final gateway = ref.read(autoCaptureSettingsGatewayProvider);
+      _gateway = gateway;
       final latestPerms = await gateway.checkPermissions();
       if (!mounted) return;
       setState(() => _permissions = latestPerms);
@@ -269,9 +300,14 @@ class _AutoCaptureSettingsPageState
         return;
       }
 
-      final shown = await gateway.triggerSimulatedPayment();
-      if (!mounted) return;
+      _hasActiveTestSimulation = true;
+      final shown = await gateway.triggerSimulatedPayment(locale: locale);
+      if (!mounted) {
+        _dismissTestOverlayIfNeeded();
+        return;
+      }
       if (!shown) {
+        _hasActiveTestSimulation = false;
         showBeeToast(
           context,
           l.autoCaptureOverlayRequiredToast,

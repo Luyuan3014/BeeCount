@@ -22,6 +22,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
@@ -91,6 +92,7 @@ object AutoCaptureManager {
     private var overlayManager: AutoRecordOverlayManager? = null
 
     private val busRegistered = AtomicBoolean(false)
+    private val testOverlayGeneration = AtomicLong(0L)
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val workerExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "BeeCountAutoCaptureParser").apply { isDaemon = true }
@@ -157,7 +159,12 @@ object AutoCaptureManager {
             when (call.method) {
                 METHOD_TRIGGER_TEST_OVERLAY -> handleSimulatePayment(call.arguments, result)
                 METHOD_DISMISS_OVERLAY -> {
-                    dismissOverlay()
+                    val onlyTest = (call.arguments as? Map<*, *>)?.get("onlyTest") == true
+                    if (onlyTest) {
+                        dismissTestOverlay("flutter_test_closed")
+                    } else {
+                        dismissOverlay()
+                    }
                     result.success(true)
                 }
                 METHOD_HAS_OVERLAY_PERMISSION -> {
@@ -273,6 +280,7 @@ object AutoCaptureManager {
         val packageName = (args?.get("packageName") as? String)?.trim().orEmpty().ifEmpty { "com.tencent.mm" }
         val title = (args?.get("title") as? String)?.trim()?.ifEmpty { null } ?: "微信支付"
 
+        val testGen = testOverlayGeneration.get()
         workerExecutor.execute {
             val parsed = parse(
                 rawText = effectiveText,
@@ -282,10 +290,14 @@ object AutoCaptureManager {
             lastParsedTransaction = parsed
             logParseResult(packageName, parsed)
             mainHandler.post {
+                if (testGen != testOverlayGeneration.get()) {
+                    result.success(false)
+                    return@post
+                }
                 if (ctx != null) {
                     overlayManager?.autoConfirmEnabled = AutoCaptureSettings.isAutoConfirmEnabled(ctx)
                 }
-                val shown = parsed.amount > 0.0 && (overlayManager?.show(parsed) == true)
+                val shown = parsed.amount > 0.0 && (overlayManager?.show(parsed, isTestOverlay = true) == true)
                 result.success(shown)
             }
         }
@@ -296,11 +308,17 @@ object AutoCaptureManager {
     ): Boolean {
         val ctx = appContext ?: return false
         init(ctx)
-        return overlayManager?.show(transaction) == true
+        return overlayManager?.show(transaction, isTestOverlay = true) == true
     }
 
     fun dismissOverlay() {
+        testOverlayGeneration.incrementAndGet()
         overlayManager?.dismiss("manager_dismiss")
+    }
+
+    fun dismissTestOverlay(reason: String = "test_context_closed") {
+        testOverlayGeneration.incrementAndGet()
+        overlayManager?.dismissIfTest(reason)
     }
 
     fun isOverlayShowing(): Boolean = overlayManager?.isShowing == true
@@ -762,6 +780,7 @@ object AutoCaptureManager {
         val fromAccount = transaction.accountHint.trim()
         if (fromAccount.isNotEmpty() &&
             fromAccount != "默认账户" &&
+            fromAccount != "預設帳戶" &&
             fromAccount != "Default Account"
         ) {
             builder.appendQueryParameter("account", fromAccount)
@@ -770,6 +789,7 @@ object AutoCaptureManager {
         if (transaction.type == ParsedTransaction.TYPE_TRANSFER &&
             toAccount.isNotEmpty() &&
             toAccount != "转入账户" &&
+            toAccount != "轉入帳戶" &&
             toAccount != "To account"
         ) {
             builder.appendQueryParameter("to_account", toAccount)

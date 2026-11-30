@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'dart:ui' show Locale;
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import '../../ai/providers/ai_provider_manager.dart';
 import '../../providers/ai_chat_providers.dart';
 import '../../providers/database_providers.dart';
 import '../../services/system/logger_service.dart';
+import '../../utils/app_localizations_resolver.dart';
 import 'auto_capture_repository.dart';
 
 typedef AutoCaptureAiConfiguredCheck = Future<bool> Function();
@@ -340,19 +343,37 @@ class AutoCaptureChannel {
   }
 
   static Future<bool> triggerSimulatedPayment({
+    Locale? locale,
     MethodChannel? channel,
   }) async {
     final target = channel ?? _instance?._channel ?? _defaultChannel;
-    final ok = await target.invokeMethod<bool>(
-      'triggerTestOverlay',
-      const <String, dynamic>{
-        'simulatePipeline': true,
-        'rawText': '微信支付：您已向瑞幸咖啡付款18.50元',
-        'packageName': 'com.tencent.mm',
-        'title': '微信支付',
-      },
-    );
+    final isEnglish = locale != null &&
+        !resolveAppLocalizations(locale).localeName.startsWith('zh');
+    final payload = isEnglish
+        ? const <String, dynamic>{
+            'simulatePipeline': true,
+            'rawText': 'WeChat Pay: Paid ¥18.50 to Luckin Coffee',
+            'packageName': 'com.tencent.mm',
+            'title': 'WeChat Pay',
+          }
+        : const <String, dynamic>{
+            'simulatePipeline': true,
+            'rawText': '微信支付：您已向瑞幸咖啡付款18.50元',
+            'packageName': 'com.tencent.mm',
+            'title': '微信支付',
+          };
+    final ok = await target.invokeMethod<bool>('triggerTestOverlay', payload);
     return ok == true;
+  }
+
+  static Future<void> dismissTestOverlay({
+    MethodChannel? channel,
+  }) async {
+    final target = channel ?? _instance?._channel ?? _defaultChannel;
+    await target.invokeMethod<bool>(
+      'dismissOverlay',
+      const <String, dynamic>{'onlyTest': true},
+    );
   }
 
   @visibleForTesting
