@@ -1,6 +1,6 @@
 # BeeCount Android 原生自动记账开发与验收记录
 
-- 文档状态：Phase 4 已完成（Gate 4 含 USB 真机实测通过，待确认后进入 Phase 5）
+- 文档状态：Phase 5 已完成（Gate 0–5 全阶段含 USB 真机实测通过）
 - 适用范围：当前 fork `Luyuan3014/BeeCount` 的 `main` 分支
 - 指导规范：[DEV_GUIDE.md](../../DEV_GUIDE.md)
 - Phase 0 审计基线：[AUDIT_NOTES.md](../../AUDIT_NOTES.md)
@@ -16,7 +16,7 @@
 | Phase 2 | 混合语义解析引擎（本地正则 + AI 慢车道） | 已完成 | Gate 2 通过（含真机实测） | 2026-11-28 |
 | Phase 3 | 原生极简悬浮窗（`WindowManager` 倒计时卡片） | 已完成 | Gate 3 通过（含真机实测） | 2026-11-29 |
 | Phase 4 | 双模安全落库与 Riverpod 状态刷新 | 已完成 | Gate 4 通过（含真机实测） | 2026-11-29 |
-| Phase 5 | 设置页权限看板与端到端联调 | 待执行 | - | - |
+| Phase 5 | 设置页权限看板与端到端联调 | 已完成 | Gate 5 通过（含真机实测） | 2026-11-29 |
 
 ---
 
@@ -189,3 +189,37 @@
   - `adb -s 324753101270 shell am instrument -w -r -e package com.tntlikely.beecount.autocapture com.tntlikely.beecount.custom.test/androidx.test.runner.AndroidJUnitRunner`：**18/18 用例全部通过**（`CaptureLayerTest` 3/3 + `DualModePersistenceTest` 4/4 + `OverlayManagerTest` 7/7 + `ParserEngineTest` 4/4），0 失败、0 跳过。
   - 真机实机验证 `com.tntlikely.beecount.custom`：冷启动、按 Home 进后台（`paused`）及回到前台（`resumed`）均实时触发 `[PERSIST] metadata_synced expense=101 income=40 accounts=0 tracksCloud=false committed=true` 并持久化到 `beecount_auto_capture_prefs.xml`。
   - 真机离线 SQLite 脏标记恢复实测：在保留隔离包私有备份前提下向真机 `beecount.sqlite` 写入一笔原生直写格式交易（`瑞幸咖啡 ¥18.50`）并置位 `flutter.has_pending_native_writes=true`，冷启动后确认脏标记自动重置为 `false`、`uiautomator` 实测首页已渲染 `"瑞幸咖啡"` 与 `"18.50"`，测试完毕已完整还原设备私有备份。
+---
+
+## 7. Phase 5：设置页权限看板与端到端联调
+
+### 7.1 完成内容
+**交互设计稿（本地忽略目录，不提交）**
+- `.docs/design/auto_capture_settings.html`：依据 `lib/styles/tokens.dart` 与 `beecount_ui` 卡片样式制作深/浅色、320px 窄屏交互原型。
+
+**新增独立文件**
+- `android/app/src/main/kotlin/com/tntlikely/beecount/autocapture/AutoCaptureSettings.kt`
+  - 实现四项权限实时检测（无障碍服务、通知读取权、悬浮窗权限、忽略电池优化）及系统设置页一键跳转（含 Android 13+ 应用信息页 `app_info` 与已豁免电池优化时的管理页回退）。
+  - 管理 `beecount_auto_capture_prefs` 功能配置持久化（总开关 `master_enabled`、3.5 秒自动确认 `auto_confirm_enabled`、6 项监控应用与银行/短信动账来源 `monitored_packages_json`），复用 `OverlayPresentationHelper.parseCachedListOrNull` 解析与内存缓存，兼容纯 JVM 单测与 `.custom` 应用后缀。
+- `lib/features/auto_capture/auto_capture_settings_page.dart`
+  - 复用 `V4PageScaffold`、`BeePageHeader`、`BeePageBody`、`BeeSurface`、`BeeSectionLabel`、`BeeMenuRow`、`BeeStatusPill`、`BeeToggleRow`、`BeeCheckTile`、`BeeButton` 构建自动记账设置看板。
+  - 在 Android 13+（`sdkInt >= 33`）顶部展示受限制设置提示卡与「打开应用信息」快捷按钮；监听 `AppLifecycleState.resumed` 在系统设置返回后自动刷新四项权限状态徽章；提供「模拟测试悬浮窗」按钮，校验悬浮窗权限后触发完整闭环并按自动/手动模式给出 Toast 提示。
+- `android/app/src/test/kotlin/com/tntlikely/beecount/autocapture/SettingsHelperUnitTest.kt`、`android/app/src/androidTest/kotlin/com/tntlikely/beecount/autocapture/SettingsAndEndToEndTest.kt`、`test/features/auto_capture/auto_capture_settings_page_test.dart`
+  - 覆盖设置解析/权限门控/组件名匹配 JVM 单测、真机偏好与端到端 `parse -> overlay -> persist` instrumented 用例，以及三语（简中/繁中/英文）+ 320px 深色 1.4x 缩放 Widget 回归测试。
+
+**修改既有文件（仅 `autocapture` 模块、l10n 与轻量设置入口）**
+- `android/app/src/main/kotlin/com/tntlikely/beecount/autocapture/AutoCaptureManager.kt`：挂载 `checkPermissions`、`openPermissionSetting`、`getSettings`、`updateSettings` MethodChannel 方法，支持 `simulatePipeline` 端到端解析并弹出悬浮窗，总线与模拟链路实时同步 `master_enabled` 与 `auto_confirm_enabled`。
+- `android/app/src/main/kotlin/com/tntlikely/beecount/autocapture/capture/PaymentAccessibilityService.kt`、`PaymentNotificationService.kt`：接入 `AutoCaptureSettings.isCaptureAllowed` 按总开关与勾选来源实时过滤采集事件。
+- `android/app/src/main/kotlin/com/tntlikely/beecount/autocapture/overlay/AutoRecordOverlayManager.kt`：抽出 `OverlayPresentationHelper.parseCachedListOrNull` 供配置解析共用。
+- `lib/features/auto_capture/auto_capture_channel.dart`、`test/features/auto_capture/auto_capture_channel_test.dart`：封装权限检测、跳转设置、配置同步与模拟测试 Dart 通道方法及契约测试。
+- `lib/pages/settings/smart_billing/bindings/smart_billing_entries.dart`：在 Android 端「智能记账」页挂载「自动记账（原生增强）」轻量入口。
+- `lib/l10n/app_en.arb`、`app_zh.arb`、`app_zh_TW.arb` 及 `app_localizations*.dart`：补充设置页三语文案（通过 `flutter gen-l10n` 生成，二次执行无 diff）。
+
+### 7.2 Gate 5 验收实测记录
+- `flutter analyze --no-pub lib/features/auto_capture test/features/auto_capture lib/pages/settings/smart_billing/bindings/smart_billing_entries.dart`：**0 error、0 warning**（仅 3 条 Flutter 3.50 `material.dart` 弃用 info）；`flutter analyze --no-pub lib test`：**0 error**（840 条既有 warning/info）。
+- `flutter test --no-pub test/features/auto_capture/ test/widgets/v4_smart_billing_page_test.dart test/widgets/v4_smart_billing_geometry_test.dart test/widgets/v4_smart_billing_gallery_test.dart test/pages/settings/smart_billing_attachment_settings_test.dart`：**24/24 用例通过**；`flutter test --no-pub test/widgets/v4_mine_page_test.dart`：**14/14 用例通过**。
+- `.\gradlew.bat --offline --no-daemon --console=plain :app:testDevDebugUnitTest -Ptarget-platform=android-arm64`（JDK 21）：**12/12 JVM 单测通过**（`OverlayHelperUnitTest` 5 + `ParserEngineUnitTest` 2 + `StorageHelperUnitTest` 2 + `SettingsHelperUnitTest` 3）。
+- `flutter build apk --debug --flavor dev --no-pub` 与 `flutter build apk --release --flavor prod --no-pub`：均构建成功（`app-prod-release.apk` 54.0 MB，`aapt2` 核验包名 `com.tntlikely.beecount.custom`，应用名 `蜜蜂记账 Pro`，`targetSdkVersion: 36`）。
+- USB 真机实测（`NX741J`，序列号 `324753101270`，Android 16）：
+  - `adb -s 324753101270 shell am instrument -w -r -e package com.tntlikely.beecount.autocapture com.tntlikely.beecount.custom.test/androidx.test.runner.AndroidJUnitRunner`：**21/21 用例全部通过**（`CaptureLayerTest` 3 + `DualModePersistenceTest` 4 + `OverlayManagerTest` 7 + `ParserEngineTest` 4 + `SettingsAndEndToEndTest` 3），0 失败、0 跳过。
+  - 真机交互端到端走通：打开 `蜜蜂记账 Pro` → `我的` → `智能记账` → `自动记账（原生增强）`，验证四项权限状态实时显示（`悬浮窗权限：已开启`），点击「打开应用信息」成功拉起系统 `InstalledAppDetails` 并返回刷新；点击「模拟测试悬浮窗」后 Logcat 实测完整记录 `[PARSE]`（`瑞幸咖啡 18.5`）→ `[OVERLAY] shown` → 3.5 秒后 `[OVERLAY] confirmed mode=auto` → `[PERSIST] mode=flutter_channel`，切回「明细」首页实时渲染 `早餐 (瑞幸咖啡) -18.50`（`1笔`、`本月支出 ¥ 18.50`），测试完毕已通过私有备份完整还原设备数据。
