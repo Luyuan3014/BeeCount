@@ -130,5 +130,28 @@ class StorageHelperUnitTest {
             ),
         )
         assertFalse(invalidFallbackCalled)
+
+        val transferSample = ParsedTransaction(
+            type = ParsedTransaction.TYPE_TRANSFER,
+            amount = 500.0,
+            merchant = "微信 → 招行(6688)",
+            accountHint = "微信",
+            toAccountHint = "招商银行(6688)",
+            categoryHint = ParsedTransaction.TRANSFER_CATEGORY,
+            note = "零钱提现",
+            tags = listOf("周转"),
+            confidence = 0.9f,
+        )
+        val transferCommitted = AutoCaptureManager.persistTransaction(
+            transaction = transferSample,
+            commitInvoker = { payload, cb ->
+                assertEquals("transfer", payload["type"])
+                assertEquals("招商银行(6688)", payload["toAccountName"])
+                assertEquals(listOf("周转"), payload["tags"])
+                cb(true)
+            },
+            fallbackInvoker = { false },
+        )
+        assertTrue(transferCommitted)
     }
 }
