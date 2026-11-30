@@ -18,6 +18,7 @@ import com.tntlikely.beecount.autocapture.overlay.AutoRecordOverlayManager
 import com.tntlikely.beecount.autocapture.overlay.OverlayState
 import com.tntlikely.beecount.autocapture.overlay.OverlayWindowHost
 import com.tntlikely.beecount.autocapture.parser.ParsedTransaction
+import com.tntlikely.beecount.autocapture.storage.NativeSqliteFallbackWriter
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -35,6 +37,7 @@ class OverlayManagerTest {
 
     private lateinit var appContext: Context
     private var savedAutoPrefs: Map<String, *>? = null
+    private var savedFlutterPrefs: Map<String, *>? = null
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
     @Before
@@ -43,6 +46,8 @@ class OverlayManagerTest {
         val prefs = appContext.getSharedPreferences(AutoRecordOverlayManager.PREFS_NAME, Context.MODE_PRIVATE)
         savedAutoPrefs = prefs.all.toMap()
         prefs.edit().clear().commit()
+        val flutterPrefs = appContext.getSharedPreferences(NativeSqliteFallbackWriter.FLUTTER_PREFS_NAME, Context.MODE_PRIVATE)
+        savedFlutterPrefs = flutterPrefs.all.toMap()
         CaptureEventBus.testModeEnabled = true
         AutoCaptureManager.init(appContext)
         instrumentation.runOnMainSync {
@@ -67,6 +72,18 @@ class OverlayManagerTest {
             }
         }
         editor.commit()
+        val flutterPrefs = appContext.getSharedPreferences(NativeSqliteFallbackWriter.FLUTTER_PREFS_NAME, Context.MODE_PRIVATE)
+        val flutterEditor = flutterPrefs.edit().clear()
+        savedFlutterPrefs?.forEach { (k, v) ->
+            when (v) {
+                is String -> flutterEditor.putString(k, v)
+                is Boolean -> flutterEditor.putBoolean(k, v)
+                is Int -> flutterEditor.putInt(k, v)
+                is Long -> flutterEditor.putLong(k, v)
+                is Float -> flutterEditor.putFloat(k, v)
+            }
+        }
+        flutterEditor.commit()
     }
 
     @Test
@@ -162,6 +179,7 @@ class OverlayManagerTest {
             windowHost = host,
             countdownDurationMs = 3_500L,
         )
+        manager.localeOverride = Locale.SIMPLIFIED_CHINESE
         val confirmedRef = AtomicReference<ParsedTransaction?>()
         val confirmedLatch = CountDownLatch(1)
         manager.onConfirm = { tx ->
@@ -204,54 +222,75 @@ class OverlayManagerTest {
     }
 
     @Test
-    fun horizontalSwipeDismissesWithoutConfirming() {
+    fun horizontalSwipeLeftAndRightConfirmAndDetachWhileDiscardDiscards() {
         val host = FakeOverlayWindowHost()
         val manager = AutoRecordOverlayManager(
             context = appContext,
             windowHost = host,
             countdownDurationMs = 3_500L,
         )
-        val confirmedLatch = CountDownLatch(1)
-        val dismissedLatch = CountDownLatch(1)
-        val dismissReason = AtomicReference<String?>()
-        manager.onConfirm = { confirmedLatch.countDown() }
-        manager.onDismiss = { reason ->
-            dismissReason.set(reason)
-            dismissedLatch.countDown()
+        manager.localeOverride = Locale.SIMPLIFIED_CHINESE
+
+        for (direction in listOf(1f, -1f)) {
+            val confirmedLatch = CountDownLatch(1)
+            val dismissedLatch = CountDownLatch(1)
+            val confirmedRef = AtomicReference<ParsedTransaction?>()
+            manager.onConfirm = { tx ->
+                confirmedRef.set(tx)
+                confirmedLatch.countDown()
+            }
+            manager.onDismiss = { dismissedLatch.countDown() }
+
+            instrumentation.runOnMainSync {
+                assertTrue(manager.show(sampleExpense()))
+                val root = manager.activeViewForTesting!!
+                val width = host.lastParams!!.width
+                layoutForTest(root, width)
+
+                val t0 = SystemClock.uptimeMillis()
+                val down = MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, 220f, 50f, 0)
+                root.dispatchTouchEvent(down)
+                down.recycle()
+
+                val move1 = MotionEvent.obtain(t0, t0 + 16, MotionEvent.ACTION_MOVE, 220f + 80f * direction, 50f, 0)
+                root.dispatchTouchEvent(move1)
+                move1.recycle()
+
+                val move2 = MotionEvent.obtain(t0, t0 + 32, MotionEvent.ACTION_MOVE, 220f + width * 0.55f * direction, 50f, 0)
+                root.dispatchTouchEvent(move2)
+                move2.recycle()
+                assertTrue("Expected window X offset update during swipe", ((host.lastParams?.x ?: 0) * direction) > 0)
+
+                val up = MotionEvent.obtain(t0, t0 + 48, MotionEvent.ACTION_UP, 220f + width * 0.55f * direction, 50f, 0)
+                root.dispatchTouchEvent(up)
+                up.recycle()
+            }
+
+            assertTrue("Expected swipe confirm callback for dir=$direction", confirmedLatch.await(2, TimeUnit.SECONDS))
+            assertEquals("瑞幸咖啡", confirmedRef.get()?.merchant)
+            assertFalse("Swipe confirm must not trigger onDismiss", dismissedLatch.await(150, TimeUnit.MILLISECONDS))
+            instrumentation.runOnMainSync {
+                assertFalse(manager.isShowing)
+                assertTrue(host.attachedViews.isEmpty())
+            }
         }
 
+        val discardConfirmLatch = CountDownLatch(1)
+        val discardDismissLatch = CountDownLatch(1)
+        val discardReason = AtomicReference<String?>()
+        manager.onConfirm = { discardConfirmLatch.countDown() }
+        manager.onDismiss = { reason ->
+            discardReason.set(reason)
+            discardDismissLatch.countDown()
+        }
         instrumentation.runOnMainSync {
             assertTrue(manager.show(sampleExpense()))
             val root = manager.activeViewForTesting!!
-            val width = host.lastParams!!.width
-            layoutForTest(root, width)
-
-            val t0 = SystemClock.uptimeMillis()
-            val down = MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, 120f, 50f, 0)
-            root.dispatchTouchEvent(down)
-            down.recycle()
-
-            val move1 = MotionEvent.obtain(t0, t0 + 16, MotionEvent.ACTION_MOVE, 200f, 50f, 0)
-            root.dispatchTouchEvent(move1)
-            move1.recycle()
-
-            val move2 = MotionEvent.obtain(t0, t0 + 32, MotionEvent.ACTION_MOVE, 120f + width * 0.55f, 50f, 0)
-            root.dispatchTouchEvent(move2)
-            move2.recycle()
-            assertTrue("Expected window X offset update during swipe", (host.lastParams?.x ?: 0) > 0)
-
-            val up = MotionEvent.obtain(t0, t0 + 48, MotionEvent.ACTION_UP, 120f + width * 0.55f, 50f, 0)
-            root.dispatchTouchEvent(up)
-            up.recycle()
+            root.findViewById<View>(R.id.overlay_btn_discard).performClick()
         }
-
-        assertTrue("Expected swipe dismiss callback", dismissedLatch.await(2, TimeUnit.SECONDS))
-        assertEquals("swipe_dismiss", dismissReason.get())
-        assertFalse("Swipe dismiss must not trigger confirm", confirmedLatch.await(200, TimeUnit.MILLISECONDS))
-        instrumentation.runOnMainSync {
-            assertFalse(manager.isShowing)
-            assertTrue(host.attachedViews.isEmpty())
-        }
+        assertTrue(discardDismissLatch.await(1, TimeUnit.SECONDS))
+        assertEquals("manual_discard", discardReason.get())
+        assertFalse(discardConfirmLatch.await(150, TimeUnit.MILLISECONDS))
     }
 
     @Test
@@ -364,6 +403,7 @@ class OverlayManagerTest {
         }
 
         instrumentation.runOnMainSync {
+            manager.localeOverride = Locale.SIMPLIFIED_CHINESE
             assertTrue(manager.show(sampleExpense().copy(tags = listOf("瑞幸"))))
             val root = manager.activeViewForTesting!!
             val typeChip = root.findViewById<TextView>(R.id.overlay_type_chip)
@@ -378,12 +418,12 @@ class OverlayManagerTest {
             val noteEdit = root.findViewById<EditText>(R.id.overlay_edit_note)
             val errorView = root.findViewById<TextView>(R.id.overlay_editor_error)
 
-            val transferLabel = appContext.getString(R.string.auto_capture_overlay_type_transfer)
-            val unsetToLabel = appContext.getString(R.string.auto_capture_overlay_to_account_unset)
-            val fromWechat = appContext.getString(R.string.auto_capture_overlay_from_prefix, "微信")
-            val toUnset = appContext.getString(R.string.auto_capture_overlay_to_prefix, unsetToLabel)
-            val toAlipay = appContext.getString(R.string.auto_capture_overlay_to_prefix, "支付宝")
-            val doneLabel = appContext.getString(R.string.auto_capture_overlay_tag_done)
+            val transferLabel = "转账"
+            val unsetToLabel = "转入账户"
+            val fromWechat = "出:微信"
+            val toUnset = "入:$unsetToLabel"
+            val toAlipay = "入:支付宝"
+            val doneLabel = "完成"
 
             // 1. Switch type -> transfer
             typeChip.performClick()
@@ -508,6 +548,45 @@ class OverlayManagerTest {
         assertEquals("招行信用卡", uri.getQueryParameter("to_account"))
         assertEquals("周转", uri.getQueryParameter("tags"))
         assertEquals(null, uri.getQueryParameter("category"))
+    }
+
+    @Test
+    fun appLanguagePrefOverridesSystemLocaleAndDismissIfTestOnlyAffectsTestSessions() {
+        val host = FakeOverlayWindowHost()
+        val manager = AutoRecordOverlayManager(
+            context = appContext,
+            windowHost = host,
+            countdownDurationMs = 3_500L,
+        )
+        val flutterPrefs = appContext.getSharedPreferences(NativeSqliteFallbackWriter.FLUTTER_PREFS_NAME, Context.MODE_PRIVATE)
+        flutterPrefs.edit().putString("flutter.selected_language", "zh").remove("flutter.selected_language_country").commit()
+
+        instrumentation.runOnMainSync {
+            assertTrue(manager.show(sampleExpense(), isTestOverlay = true))
+            assertTrue(manager.isShowingTestOverlay)
+            val root = manager.activeViewForTesting!!
+            assertEquals("支出 ▾", root.findViewById<TextView>(R.id.overlay_type_chip).text.toString())
+            assertEquals("确认记账", root.findViewById<TextView>(R.id.overlay_btn_confirm).text.toString())
+            assertEquals("丢弃", root.findViewById<TextView>(R.id.overlay_btn_discard).text.toString())
+            manager.dismissIfTest("page_back")
+            assertFalse(manager.isShowing)
+            assertTrue(host.attachedViews.isEmpty())
+        }
+
+        flutterPrefs.edit().putString("flutter.selected_language", "en").remove("flutter.selected_language_country").commit()
+        instrumentation.runOnMainSync {
+            assertTrue(manager.show(sampleExpense().copy(accountHint = "", tags = listOf("瑞幸")), isTestOverlay = false))
+            assertFalse(manager.isShowingTestOverlay)
+            val root = manager.activeViewForTesting!!
+            assertEquals("Expense ▾", root.findViewById<TextView>(R.id.overlay_type_chip).text.toString())
+            assertEquals("Dining ▾", root.findViewById<TextView>(R.id.overlay_category_chip).text.toString())
+            assertEquals("Default Account ▾", root.findViewById<TextView>(R.id.overlay_account_chip).text.toString())
+            assertEquals("#Luckin", root.findViewById<TextView>(R.id.overlay_tag_chip).text.toString())
+            assertEquals("Save", root.findViewById<TextView>(R.id.overlay_btn_confirm).text.toString())
+            manager.dismissIfTest("activity_stopped")
+            assertTrue(manager.isShowing)
+            manager.dismiss("cleanup")
+        }
     }
 
     @Test
