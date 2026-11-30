@@ -1,12 +1,18 @@
+import 'dart:io' show Platform;
+
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:beecount_ui/status_pill.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../pages/automation/ios_auto_billing_page.dart';
+import '../../pages/settings/shortcuts_guide_page.dart';
 import '../../pages/shared/scaffold/widgets/page_scaffold.dart';
 import 'auto_capture_channel.dart';
+import 'custom_capture_rule_dialog.dart';
 
 /// Abstracts native auto-capture bridge calls so widget tests stay deterministic.
 abstract class AutoCaptureSettingsGateway {
@@ -31,6 +37,19 @@ class _ChannelAutoCaptureSettingsGateway implements AutoCaptureSettingsGateway {
 
   @override
   Future<bool> openPermissionSetting(AutoCapturePermissionKind permission) async {
+    if (permission == AutoCapturePermissionKind.sms) {
+      try {
+        final status = await Permission.sms.request();
+        if (status.isPermanentlyDenied) {
+          await AutoCaptureChannel.openPermissionSetting(
+            AutoCapturePermissionKind.appInfo,
+          );
+        }
+        return status.isGranted;
+      } on MissingPluginException {
+        return false;
+      }
+    }
     try {
       return await AutoCaptureChannel.openPermissionSetting(permission);
     } on MissingPluginException {
@@ -71,7 +90,9 @@ final autoCaptureSettingsGatewayProvider = Provider<AutoCaptureSettingsGateway>(
 );
 
 class AutoCaptureSettingsPage extends ConsumerStatefulWidget {
-  const AutoCaptureSettingsPage({super.key});
+  const AutoCaptureSettingsPage({super.key, this.isAndroidOverride});
+
+  final bool? isAndroidOverride;
 
   @override
   ConsumerState<AutoCaptureSettingsPage> createState() =>
@@ -80,6 +101,9 @@ class AutoCaptureSettingsPage extends ConsumerStatefulWidget {
 
 class _AutoCaptureSettingsPageState
     extends ConsumerState<AutoCaptureSettingsPage> with WidgetsBindingObserver {
+  static const String _iosAutoBillingUrlTemplate =
+      'beecount://auto-billing?text=';
+
   AutoCapturePermissionsStatus _permissions =
       AutoCapturePermissionsStatus.fromMap(null);
   AutoCaptureSettingsState _settings = AutoCaptureSettingsState.defaults();
@@ -89,11 +113,17 @@ class _AutoCaptureSettingsPageState
   Object? _loadError;
   int _loadSeq = 0;
 
+  bool get _effectiveIsAndroid => widget.isAndroidOverride ?? !Platform.isIOS;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _loadAll();
+    if (_effectiveIsAndroid) {
+      _loadAll();
+    } else {
+      _loading = false;
+    }
   }
 
   @override
@@ -104,7 +134,7 @@ class _AutoCaptureSettingsPageState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !_loading) {
+    if (_effectiveIsAndroid && state == AppLifecycleState.resumed && !_loading) {
       _refreshPermissions();
     }
   }
@@ -154,6 +184,7 @@ class _AutoCaptureSettingsPageState
     await ref
         .read(autoCaptureSettingsGatewayProvider)
         .openPermissionSetting(kind);
+    if (mounted) await _refreshPermissions();
   }
 
   Future<void> _applySettings(AutoCaptureSettingsState next) async {
@@ -187,6 +218,37 @@ class _AutoCaptureSettingsPageState
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _openRuleDialog({CustomCaptureRule? existing}) async {
+    final saved = await showDialog<CustomCaptureRule>(
+      context: context,
+      builder: (_) => CustomCaptureRuleDialog(existing: existing),
+    );
+    if (!mounted || saved == null) return;
+    final nextRules = List<CustomCaptureRule>.from(_settings.customRules);
+    final idx = nextRules.indexWhere((r) => r.id == saved.id);
+    if (idx >= 0) {
+      nextRules[idx] = saved;
+    } else {
+      nextRules.add(saved);
+    }
+    await _applySettings(_settings.copyWith(customRules: nextRules));
+  }
+
+  Future<void> _toggleRuleEnabled(CustomCaptureRule rule, bool enabled) async {
+    final nextRules = [
+      for (final item in _settings.customRules)
+        if (item.id == rule.id) item.copyWith(enabled: enabled) else item,
+    ];
+    await _applySettings(_settings.copyWith(customRules: nextRules));
+  }
+
+  Future<void> _deleteRule(CustomCaptureRule rule) async {
+    final nextRules = _settings.customRules
+        .where((item) => item.id != rule.id)
+        .toList(growable: false);
+    await _applySettings(_settings.copyWith(customRules: nextRules));
   }
 
   Future<void> _simulateTestOverlay() async {
@@ -233,9 +295,18 @@ class _AutoCaptureSettingsPageState
     }
   }
 
+  Future<void> _copyIosTemplate(AppLocalizations l) async {
+    await Clipboard.setData(
+      const ClipboardData(text: _iosAutoBillingUrlTemplate),
+    );
+    if (mounted) {
+      showBeeToast(context, l.autoCaptureIosLinkCopied, tone: BeeTone.success);
+    }
+  }
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    if (!_effectiveIsAndroid) return _buildIosPlatformPage(context, l);
     return V4PageScaffold(
       body: Column(
         children: [
@@ -271,8 +342,178 @@ class _AutoCaptureSettingsPageState
                 _buildControlsCard(context, l),
                 BeeSectionLabel(l.autoCaptureSectionApps),
                 _buildMonitoredAppsCard(context, l),
+                BeeSectionLabel(l.autoCaptureSectionCustomRules),
+                _buildCustomRulesCard(context, l),
                 BeeSectionLabel(l.autoCaptureSectionTest),
                 _buildSimulationCard(context, l),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildIosPlatformPage(BuildContext context, AppLocalizations l) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final cards = BeeCardTheme.of(context);
+    return V4PageScaffold(
+      body: Column(
+        children: [
+          BeePageHeader(
+            title: l.autoCaptureIosEntryTitle,
+            leading: const BackButton(),
+          ),
+          Expanded(
+            child: BeePageBody(
+              eager: true,
+              children: [
+                Text(
+                  l.autoCaptureIosSubtitle,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).hintColor,
+                  ),
+                ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: primary.withValues(alpha: 0.45)),
+                  ),
+                  child: BeeSurface(
+                    key: const ValueKey('auto-capture-ios-boundary-card'),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        BeeLineIcon('Smartphone', size: 20, color: primary),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l.autoCaptureIosBoundaryTitle,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                l.autoCaptureIosBoundaryDesc,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.5,
+                                  color: Theme.of(context).hintColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                BeeSectionLabel(l.autoCaptureIosSectionMethods),
+                _groupedSurface(
+                  context,
+                  [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 12,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.only(top: 2),
+                                child: BeeLineIcon('MessageSquare', size: 20),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      l.autoCaptureIosTextAutoTitle,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      l.autoCaptureIosTextAutoDesc,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        height: 1.45,
+                                        color: Theme.of(context).hintColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cards.soft,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const SelectableText(
+                              _iosAutoBillingUrlTemplate,
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          BeeButton(
+                            key: const ValueKey('auto-capture-ios-copy-url'),
+                            label: l.autoCaptureIosCopyUrl,
+                            kind: BeeButtonKind.secondary,
+                            compact: true,
+                            onPressed: () => _copyIosTemplate(l),
+                          ),
+                        ],
+                      ),
+                    ),
+                    BeeMenuRow(
+                      key: const ValueKey('auto-capture-ios-open-screenshot'),
+                      title: l.autoCaptureIosScreenshotTitle,
+                      subtitle: l.autoCaptureIosScreenshotDesc,
+                      leading: const BeeLineIcon('ScanLine', size: 20),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => const IOSAutoBillingPage(),
+                        ),
+                      ),
+                    ),
+                    BeeMenuRow(
+                      key: const ValueKey('auto-capture-ios-open-shortcuts'),
+                      title: l.autoCaptureIosUrlGuideTitle,
+                      subtitle: l.autoCaptureIosUrlGuideDesc,
+                      leading: const BeeLineIcon('Command', size: 20),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ShortcutsGuidePage(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -390,6 +631,15 @@ class _AutoCaptureSettingsPageState
         okLabel: l.autoCaptureStatusExempt,
         missLabel: l.autoCaptureStatusNotExempt,
       ),
+      (
+        kind: AutoCapturePermissionKind.sms,
+        icon: 'MessageSquare',
+        title: l.autoCapturePermSms,
+        desc: l.autoCapturePermSmsDesc,
+        granted: _permissions.sms,
+        okLabel: l.autoCaptureStatusGranted,
+        missLabel: l.autoCaptureStatusOptionalNotGranted,
+      ),
     ];
 
     return _groupedSurface(
@@ -442,7 +692,6 @@ class _AutoCaptureSettingsPageState
           ),
         ],
       );
-
   Widget _buildMonitoredAppsCard(BuildContext context, AppLocalizations l) {
     final apps = [
       (
@@ -475,6 +724,11 @@ class _AutoCaptureSettingsPageState
         label: l.autoCaptureAppBanks,
         desc: l.autoCaptureAppBanksDesc,
       ),
+      (
+        pkg: AutoCaptureSettingsState.sourceSmsBroadcast,
+        label: l.autoCaptureAppSms,
+        desc: l.autoCaptureAppSmsDesc,
+      ),
     ];
 
     final enabledSet = _settings.monitoredPackages.toSet();
@@ -499,6 +753,174 @@ class _AutoCaptureSettingsPageState
                     _applySettings(_settings.copyWith(monitoredPackages: next));
                   },
           ),
+      ],
+    );
+  }
+
+  Widget _buildCustomRulesCard(BuildContext context, AppLocalizations l) {
+    final theme = Theme.of(context);
+    final cards = BeeCardTheme.of(context);
+    final rules = _settings.customRules;
+    return BeeSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            l.autoCaptureCustomRulesHint,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.45,
+              color: theme.hintColor,
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (rules.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: cards.soft,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                l.autoCaptureCustomRulesEmpty,
+                style: TextStyle(fontSize: 12, color: theme.hintColor),
+              ),
+            )
+          else
+            for (var i = 0; i < rules.length; i++) ...[
+              if (i > 0) Divider(height: 12, color: theme.dividerColor),
+              _buildRuleRow(context, l, rules[i]),
+            ],
+          const SizedBox(height: 12),
+          BeeButton(
+            key: const ValueKey('auto-capture-add-rule-btn'),
+            label: l.autoCaptureAddRule,
+            kind: BeeButtonKind.secondary,
+            icon: const BeeLineIcon('Plus', size: 18),
+            onPressed: (_loading || _saving) ? null : () => _openRuleDialog(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRuleRow(
+    BuildContext context,
+    AppLocalizations l,
+    CustomCaptureRule rule,
+  ) {
+    final theme = Theme.of(context);
+    final cards = BeeCardTheme.of(context);
+    final accent = theme.colorScheme.primary;
+    final channelLabel = switch (rule.channel) {
+      CustomCaptureChannel.accessibility => l.autoCaptureChannelAccessibility,
+      CustomCaptureChannel.notification => l.autoCaptureChannelNotification,
+      CustomCaptureChannel.both => l.autoCaptureChannelBoth,
+    };
+    final pkgText = rule.packageName == '*'
+        ? l.autoCaptureRuleAnyPackage
+        : rule.packageName;
+    final detailText = rule.keywords.isEmpty
+        ? pkgText
+        : '$pkgText · ${rule.keywords.join(', ')}';
+    const scale = 36 / 52;
+
+    return Row(
+      key: ValueKey('auto-capture-rule-row-${rule.id}'),
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: (_loading || _saving)
+                ? null
+                : () => _openRuleDialog(existing: rule),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        rule.name,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cards.soft,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          channelLabel,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: theme.hintColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    detailText,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: theme.hintColor),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 44,
+          height: 44,
+          child: Center(
+            child: Transform.scale(
+              scale: scale,
+              child: Switch(
+                key: ValueKey('auto-capture-rule-toggle-${rule.id}'),
+                value: rule.enabled,
+                onChanged: (_loading || _saving)
+                    ? null
+                    : (v) => _toggleRuleEnabled(rule, v),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                trackOutlineWidth: const WidgetStatePropertyAll(1 / scale),
+                trackOutlineColor: WidgetStatePropertyAll(
+                  rule.enabled ? accent : theme.hintColor,
+                ),
+                trackColor: WidgetStatePropertyAll(
+                  rule.enabled ? accent : cards.soft,
+                ),
+                thumbColor: WidgetStatePropertyAll(
+                  rule.enabled ? theme.colorScheme.onPrimary : theme.hintColor,
+                ),
+              ),
+            ),
+          ),
+        ),
+        BeeIconButton(
+          key: ValueKey('auto-capture-rule-delete-${rule.id}'),
+          label: l.autoCaptureDeleteRule,
+          icon: BeeLineIcon(
+            'Trash2',
+            size: 18,
+            color: theme.colorScheme.error,
+          ),
+          onPressed: (_loading || _saving) ? null : () => _deleteRule(rule),
+        ),
       ],
     );
   }
