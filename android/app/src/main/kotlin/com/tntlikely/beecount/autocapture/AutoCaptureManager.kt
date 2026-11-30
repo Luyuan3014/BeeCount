@@ -1,7 +1,10 @@
 package com.tntlikely.beecount.autocapture
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Handler
+import java.util.Locale
 import android.os.Looper
 import android.util.Log
 import com.tntlikely.beecount.autocapture.capture.CaptureEventBus
@@ -82,6 +85,9 @@ object AutoCaptureManager {
     var onTransactionPersisted: ((ParsedTransaction, Boolean) -> Unit)? = null
 
     @Volatile
+    var onOpenFullEditorRequested: ((ParsedTransaction, Uri) -> Unit)? = null
+
+    @Volatile
     private var overlayManager: AutoRecordOverlayManager? = null
 
     private val busRegistered = AtomicBoolean(false)
@@ -128,6 +134,9 @@ object AutoCaptureManager {
                                     onTransactionPersisted?.invoke(tx, persisted)
                                 }
                             }
+                        }
+                        onOpenFullEditor = { tx ->
+                            openFullEditor(safeAppContext, tx)
                         }
                     }
                 }
@@ -207,22 +216,27 @@ object AutoCaptureManager {
             18.50
         }
         val rawType = (args["type"] as? String)?.trim()?.lowercase()
-        val type = if (rawType == ParsedTransaction.TYPE_INCOME) {
-            ParsedTransaction.TYPE_INCOME
-        } else {
-            ParsedTransaction.TYPE_EXPENSE
+        val type = when (rawType) {
+            ParsedTransaction.TYPE_INCOME -> ParsedTransaction.TYPE_INCOME
+            ParsedTransaction.TYPE_TRANSFER -> ParsedTransaction.TYPE_TRANSFER
+            else -> ParsedTransaction.TYPE_EXPENSE
         }
         val merchant = (args["merchant"] as? String)?.trim()?.ifEmpty { null } ?: "瑞幸咖啡"
-        val category = (args["categoryName"] as? String)?.trim()?.ifEmpty { null } ?: "餐饮"
+        val category = (args["categoryName"] as? String)?.trim()?.ifEmpty { null }
+            ?: if (type == ParsedTransaction.TYPE_TRANSFER) ParsedTransaction.TRANSFER_CATEGORY else "餐饮"
         val account = (args["accountName"] as? String)?.trim()?.ifEmpty { null } ?: "微信"
+        val toAccount = (args["toAccountName"] as? String)?.trim().orEmpty()
         val note = (args["note"] as? String)?.trim()?.ifEmpty { null } ?: merchant
+        val tags = extractStringList(args["tags"])
         return ParsedTransaction(
             type = type,
             amount = amount,
             merchant = merchant,
             accountHint = account,
+            toAccountHint = toAccount,
             categoryHint = category,
             note = note,
+            tags = tags,
             confidence = 0.9f,
         )
     }
@@ -300,6 +314,8 @@ object AutoCaptureManager {
         timeoutMs: Long = AI_TIMEOUT_MS,
         aiFallbackInvoker: AiFallbackInvoker? = null,
         customRules: List<CustomCaptureRule> = emptyList(),
+        knownTags: List<String> = emptyList(),
+        autoTagsEnabled: Boolean? = null,
         callback: (ParsedTransaction) -> Unit,
     ) {
         workerExecutor.execute {
@@ -310,6 +326,8 @@ object AutoCaptureManager {
                 timeoutMs = timeoutMs,
                 aiFallbackInvoker = aiFallbackInvoker,
                 customRules = customRules,
+                knownTags = knownTags,
+                autoTagsEnabled = autoTagsEnabled,
             )
             callback(result)
         }
@@ -322,17 +340,28 @@ object AutoCaptureManager {
         timeoutMs: Long = AI_TIMEOUT_MS,
         aiFallbackInvoker: AiFallbackInvoker? = null,
         customRules: List<CustomCaptureRule> = emptyList(),
+        knownTags: List<String> = emptyList(),
+        autoTagsEnabled: Boolean? = null,
     ): ParsedTransaction {
+        val ctx = appContext
         val activeRules = if (customRules.isNotEmpty()) {
             customRules
         } else {
-            appContext?.let { AutoCaptureSettings.loadCustomRules(it) }.orEmpty()
+            ctx?.let { AutoCaptureSettings.loadCustomRules(it) }.orEmpty()
         }
+        val activeKnownTags = if (knownTags.isNotEmpty()) {
+            knownTags
+        } else {
+            ctx?.let { AutoCaptureSettings.loadKnownTags(it) }.orEmpty()
+        }
+        val activeAutoTags = autoTagsEnabled ?: (ctx?.let { AutoCaptureSettings.isAutoTagsEnabled(it) } ?: true)
         val regexResult = RegexTransactionParser.parse(
             rawText = rawText,
             packageName = packageName,
             title = title,
             customRules = activeRules,
+            knownTags = activeKnownTags,
+            autoTagsEnabled = activeAutoTags,
         )
 
         if (regexResult.confidence >= AI_FALLBACK_THRESHOLD) {
@@ -466,6 +495,7 @@ object AutoCaptureManager {
         val aiType = (aiMap["type"] as? String)?.trim()?.lowercase()
         val finalType = when (aiType) {
             ParsedTransaction.TYPE_INCOME -> ParsedTransaction.TYPE_INCOME
+            ParsedTransaction.TYPE_TRANSFER -> ParsedTransaction.TYPE_TRANSFER
             ParsedTransaction.TYPE_EXPENSE -> ParsedTransaction.TYPE_EXPENSE
             else -> regexFallback.type
         }
@@ -474,11 +504,33 @@ object AutoCaptureManager {
         val aiNote = (aiMap["note"] as? String)?.trim().orEmpty()
         val aiCategory = (aiMap["categoryName"] as? String)?.trim().orEmpty()
         val aiAccount = (aiMap["accountName"] as? String)?.trim().orEmpty()
+        val aiToAccount = (aiMap["toAccountName"] as? String)?.trim().orEmpty()
+        val aiTags = extractStringList(aiMap["tags"])
 
-        val finalMerchant = aiMerchant.ifEmpty { aiNote }.ifEmpty { regexFallback.merchant }
-        val finalNote = aiNote.ifEmpty { finalMerchant }.ifEmpty { regexFallback.note }
-        val finalCategory = aiCategory.ifEmpty { regexFallback.categoryHint }
         val finalAccount = aiAccount.ifEmpty { regexFallback.accountHint }
+        val finalToAccount = if (finalType == ParsedTransaction.TYPE_TRANSFER) {
+            val candidate = aiToAccount.ifEmpty { regexFallback.toAccountHint }
+            if (candidate.equals(finalAccount, ignoreCase = true)) "" else candidate
+        } else {
+            ""
+        }
+        val finalMerchant = aiMerchant.ifEmpty { aiNote }.ifEmpty { regexFallback.merchant }.ifEmpty {
+            if (finalType == ParsedTransaction.TYPE_TRANSFER && finalAccount.isNotBlank() && finalToAccount.isNotBlank()) {
+                "$finalAccount → $finalToAccount"
+            } else {
+                ""
+            }
+        }
+        val finalNote = aiNote.ifEmpty { finalMerchant }.ifEmpty { regexFallback.note }
+        val finalCategory = if (finalType == ParsedTransaction.TYPE_TRANSFER) {
+            ParsedTransaction.TRANSFER_CATEGORY
+        } else {
+            aiCategory.ifEmpty { regexFallback.categoryHint }
+        }
+        val mergedTags = LinkedHashSet<String>().apply {
+            addAll(regexFallback.tags)
+            addAll(aiTags)
+        }.take(3)
 
         val boostedConfidence = if (validAiAmount != null || finalMerchant.isNotEmpty()) {
             0.85f
@@ -491,8 +543,10 @@ object AutoCaptureManager {
             amount = finalAmount,
             merchant = finalMerchant,
             accountHint = finalAccount,
+            toAccountHint = finalToAccount,
             categoryHint = finalCategory,
             note = finalNote,
+            tags = mergedTags,
             confidence = boostedConfidence,
         )
     }
@@ -563,6 +617,8 @@ object AutoCaptureManager {
         val expenseCategories = extractStringList(args["expenseCategories"])
         val incomeCategories = extractStringList(args["incomeCategories"])
         val accounts = extractStringList(args["accounts"])
+        val tags = extractStringList(args["tags"])
+        val autoTagsEnabled = args["autoTagsEnabled"] as? Boolean ?: true
         val tracksCloudChanges = args["tracksCloudChanges"] as? Boolean ?: false
 
         val prefs = context.getSharedPreferences(
@@ -573,11 +629,14 @@ object AutoCaptureManager {
             .putString(AutoRecordOverlayManager.KEY_EXPENSE_CATEGORIES, JSONArray(expenseCategories).toString())
             .putString(AutoRecordOverlayManager.KEY_INCOME_CATEGORIES, JSONArray(incomeCategories).toString())
             .putString(AutoRecordOverlayManager.KEY_ACCOUNTS, JSONArray(accounts).toString())
+            .putString(AutoRecordOverlayManager.KEY_TAGS, JSONArray(tags).toString())
+            .putBoolean(AutoCaptureSettings.KEY_AUTO_TAGS_ENABLED, autoTagsEnabled)
             .putBoolean(NativeSqliteFallbackWriter.KEY_TRACKS_CLOUD_CHANGES, tracksCloudChanges)
             .commit()
         logPersistNote(
             "metadata_synced expense=${expenseCategories.size} income=${incomeCategories.size} " +
-                "accounts=${accounts.size} tracksCloud=$tracksCloudChanges committed=$committed",
+                "accounts=${accounts.size} tags=${tags.size} autoTags=$autoTagsEnabled " +
+                "tracksCloud=$tracksCloudChanges committed=$committed",
         )
         return committed
     }
@@ -680,11 +739,73 @@ object AutoCaptureManager {
         }
     }
 
+    internal fun buildFullEditorUri(transaction: ParsedTransaction): Uri {
+        val builder = Uri.Builder()
+            .scheme("beecount")
+            .authority("new")
+            .appendQueryParameter("type", transaction.type)
+        if (transaction.amount.isFinite() && abs(transaction.amount) > 0.0) {
+            builder.appendQueryParameter(
+                "amount",
+                String.format(Locale.US, "%.2f", abs(transaction.amount)),
+            )
+        }
+        val note = transaction.note.trim().ifEmpty { transaction.merchant.trim() }
+        if (note.isNotEmpty()) {
+            builder.appendQueryParameter("note", note)
+        }
+        if (transaction.type != ParsedTransaction.TYPE_TRANSFER &&
+            transaction.categoryHint.isNotBlank()
+        ) {
+            builder.appendQueryParameter("category", transaction.categoryHint.trim())
+        }
+        val fromAccount = transaction.accountHint.trim()
+        if (fromAccount.isNotEmpty() &&
+            fromAccount != "默认账户" &&
+            fromAccount != "Default Account"
+        ) {
+            builder.appendQueryParameter("account", fromAccount)
+        }
+        val toAccount = transaction.toAccountHint.trim()
+        if (transaction.type == ParsedTransaction.TYPE_TRANSFER &&
+            toAccount.isNotEmpty() &&
+            toAccount != "转入账户" &&
+            toAccount != "To account"
+        ) {
+            builder.appendQueryParameter("to_account", toAccount)
+        }
+        if (transaction.tags.isNotEmpty()) {
+            builder.appendQueryParameter("tags", transaction.tags.joinToString(","))
+        }
+        return builder.build()
+    }
+
+    internal fun openFullEditor(context: Context, transaction: ParsedTransaction): Boolean {
+        val uri = buildFullEditorUri(transaction)
+        onOpenFullEditorRequested?.let { hook ->
+            hook(transaction, uri)
+            return true
+        }
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage(context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            context.startActivity(intent)
+            logParseNote("open_full_editor uri=$uri")
+            true
+        } catch (t: Throwable) {
+            logParseNote("open_full_editor_failed=${t.javaClass.simpleName}")
+            false
+        }
+    }
+
     private fun logParseResult(packageName: String, parsed: ParsedTransaction) {
         logParseNote(
             "pkg=$packageName type=${parsed.type} amount=${parsed.amount} " +
                 "merchant=\"${parsed.merchant}\" category=\"${parsed.categoryHint}\" " +
-                "account=\"${parsed.accountHint}\" confidence=${parsed.confidence}",
+                "account=\"${parsed.accountHint}\" toAccount=\"${parsed.toAccountHint}\" " +
+                "tags=${parsed.tags} confidence=${parsed.confidence}",
         )
     }
 

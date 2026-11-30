@@ -140,6 +140,7 @@ object AutoCaptureSettings {
     const val KEY_AUTO_CONFIRM_ENABLED = "auto_confirm_enabled"
     const val KEY_MONITORED_PACKAGES = "monitored_packages_json"
     const val KEY_CUSTOM_RULES = "custom_capture_rules_json"
+    const val KEY_AUTO_TAGS_ENABLED = "auto_tags_enabled"
     const val SOURCE_BANK_NOTIFICATIONS = "bank_notifications"
     const val SOURCE_SMS_BROADCAST = "sms_broadcast"
 
@@ -369,6 +370,18 @@ object AutoCaptureSettings {
     fun isAutoConfirmEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(AutoRecordOverlayManager.PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getBoolean(KEY_AUTO_CONFIRM_ENABLED, true)
+    }
+
+    fun isAutoTagsEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(AutoRecordOverlayManager.PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_AUTO_TAGS_ENABLED, true)
+    }
+
+    fun loadKnownTags(context: Context): List<String> {
+        val prefs = context.getSharedPreferences(AutoRecordOverlayManager.PREFS_NAME, Context.MODE_PRIVATE)
+        return OverlayPresentationHelper.parseCachedList(
+            prefs.getString(AutoRecordOverlayManager.KEY_TAGS, null),
+        )
     }
 
     fun loadCustomRules(context: Context): List<CustomCaptureRule> {
