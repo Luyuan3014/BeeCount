@@ -87,9 +87,14 @@ class SmartBillingEntries extends ConsumerWidget {
       ]),
       const SizedBox(height: 12),
       smartBillingCard(context, [
-        if (policy.android)
-          row('Zap', l.autoCaptureEntryTitle, l.autoCaptureEntryDesc,
-              () => open(const AutoCaptureSettingsPage())),
+        row(
+            'Zap',
+            policy.android
+                ? l.autoCaptureEntryTitle
+                : l.autoCaptureIosEntryTitle,
+            policy.android ? l.autoCaptureEntryDesc : l.autoCaptureIosEntryDesc,
+            () => open(
+                AutoCaptureSettingsPage(isAndroidOverride: policy.android))),
         if (policy.share)
           guide('Share2', l.shareBilling, l.shareBillingDesc,
               l.shareBillingGuide, l.smartBillingVisionAIRequired,
