@@ -10575,6 +10575,168 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get autoCaptureLoadError => '自动记账状态加载失败';
+
+  @override
+  String get autoCapturePermSms => '银行短信广播（可选）';
+
+  @override
+  String get autoCapturePermSmsDesc => '仅接收新到的动账短信广播，不读取历史收件箱，弥补未推送系统通知的场景';
+
+  @override
+  String get autoCaptureStatusGranted => '已授权';
+
+  @override
+  String get autoCaptureStatusOptionalNotGranted => '未授权';
+
+  @override
+  String get autoCaptureAppSms => '银行短信广播';
+
+  @override
+  String get autoCaptureAppSmsDesc => '需开启上方可选短信权限，在无系统通知时兜底捕获银行动账短信';
+
+  @override
+  String get autoCaptureSectionCustomRules => '自定义采集规则';
+
+  @override
+  String get autoCaptureCustomRulesHint =>
+      '添加其他消费/银行 App 包名，或补充新版支付页关键词与正则，应对 UI 改版。';
+
+  @override
+  String get autoCaptureCustomRulesEmpty => '暂无自定义规则，可点击下方按钮添加拼多多、淘宝或自定义银行通知规则';
+
+  @override
+  String get autoCaptureAddRule => '添加采集规则';
+
+  @override
+  String get autoCaptureEditRule => '编辑采集规则';
+
+  @override
+  String get autoCaptureDeleteRule => '删除规则';
+
+  @override
+  String get autoCaptureRulePresets => '快捷预设';
+
+  @override
+  String get autoCapturePresetPdd => '拼多多';
+
+  @override
+  String get autoCapturePresetTaobao => '淘宝';
+
+  @override
+  String get autoCapturePresetDidi => '滴滴出行';
+
+  @override
+  String get autoCapturePresetBankNotif => '任意通知/短信兜底';
+
+  @override
+  String get autoCaptureRuleName => '规则名称';
+
+  @override
+  String get autoCaptureRuleNameHint => '如：拼多多消费';
+
+  @override
+  String get autoCaptureRulePackage => '应用包名';
+
+  @override
+  String get autoCaptureRulePackageHint => '如 com.xunmeng.pinduoduo，通知通道支持 *';
+
+  @override
+  String get autoCaptureRuleAnyPackage => '任意通知/短信包名 (*)';
+
+  @override
+  String get autoCaptureRuleChannel => '监听通道';
+
+  @override
+  String get autoCaptureChannelAccessibility => '无障碍';
+
+  @override
+  String get autoCaptureChannelNotification => '通知/短信';
+
+  @override
+  String get autoCaptureChannelBoth => '双通道';
+
+  @override
+  String get autoCaptureRuleKeywords => '触发关键词（逗号分隔，可选）';
+
+  @override
+  String get autoCaptureRuleKeywordsHint => '付款成功, 订单支付完成';
+
+  @override
+  String get autoCaptureRuleAmountRegex => '金额正则（可选，优先取第 1 分组）';
+
+  @override
+  String get autoCaptureRuleAmountRegexHint => '实付[¥￥]?([0-9]+\\.[0-9]+)';
+
+  @override
+  String get autoCaptureRuleMerchantRegex => '商户正则（可选，优先取第 1 分组）';
+
+  @override
+  String get autoCaptureRuleMerchantRegexHint => '商家[:：]\\s*([^\\n]+)';
+
+  @override
+  String get autoCaptureRuleAccountHint => '默认账户提示（可选）';
+
+  @override
+  String get autoCaptureRuleAccountHintPlaceholder => '如：微信 / 招行信用卡';
+
+  @override
+  String get autoCaptureRuleErrorName => '请输入规则名称';
+
+  @override
+  String get autoCaptureRuleErrorPackage => '请输入合法 Android 包名（仅通知通道支持 *）';
+
+  @override
+  String get autoCaptureRuleErrorRegex => '正则表达式语法无效，请检查括号或转义';
+
+  @override
+  String get autoCaptureRuleErrorWildcardKeywords =>
+      '使用 * 通配任意通知时，请至少填写 1 个触发关键词';
+
+  @override
+  String get autoCaptureIosEntryTitle => '自动记账（快捷指令）';
+
+  @override
+  String get autoCaptureIosEntryDesc => '通过 iOS 交易/短信自动化与截图快捷指令实现自动入账';
+
+  @override
+  String get autoCaptureIosSubtitle =>
+      'iOS 系统沙盒不允许第三方跨应用无障碍读屏、通知拦截或全局悬浮窗，推荐通过 Apple 快捷指令自动化等价接入。';
+
+  @override
+  String get autoCaptureIosBoundaryTitle => 'iOS 平台覆盖边界';
+
+  @override
+  String get autoCaptureIosBoundaryDesc =>
+      '无障碍读屏、通知栏监听与桌面悬浮窗仅支持 Android；iOS 可利用原生「快捷指令 → 自动化」在 Apple Pay 交易、银行短信到达或轻点背面截图时自动调用蜜蜂记账完成入账。';
+
+  @override
+  String get autoCaptureIosSectionMethods => 'iOS 等价自动记账方案';
+
+  @override
+  String get autoCaptureIosTextAutoTitle => 'Apple Pay / 银行短信自动化';
+
+  @override
+  String get autoCaptureIosTextAutoDesc =>
+      '在苹果「快捷指令 → 自动化」新增「交易」或「信息」触发，拼接下方文本链接并打开（需先配置文本 AI）：';
+
+  @override
+  String get autoCaptureIosCopyUrl => '复制链接';
+
+  @override
+  String get autoCaptureIosLinkCopied => '已复制文本自动记账 URL 模板';
+
+  @override
+  String get autoCaptureIosScreenshotTitle => '截图与轻点背面自动记账（AppIntents）';
+
+  @override
+  String get autoCaptureIosScreenshotDesc => '前往配置 iOS 16+ 后台无感截图识别快捷指令';
+
+  @override
+  String get autoCaptureIosUrlGuideTitle => '快捷指令 URL 参数直记';
+
+  @override
+  String get autoCaptureIosUrlGuideDesc =>
+      '查看 beecount://add?... 等无需 AI 的结构化自动记账链接';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -20979,4 +21141,166 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get autoCaptureLoadError => '自動記帳狀態載入失敗';
+
+  @override
+  String get autoCapturePermSms => '銀行簡訊廣播（可選）';
+
+  @override
+  String get autoCapturePermSmsDesc => '僅接收新到的動帳簡訊廣播，不讀取歷史收件匣，彌補未推送系統通知的場景';
+
+  @override
+  String get autoCaptureStatusGranted => '已授權';
+
+  @override
+  String get autoCaptureStatusOptionalNotGranted => '未授權';
+
+  @override
+  String get autoCaptureAppSms => '銀行簡訊廣播';
+
+  @override
+  String get autoCaptureAppSmsDesc => '需開啟上方可選簡訊權限，在無系統通知時兜底擷取銀行動帳簡訊';
+
+  @override
+  String get autoCaptureSectionCustomRules => '自訂擷取規則';
+
+  @override
+  String get autoCaptureCustomRulesHint =>
+      '新增其他消費/銀行 App 套件名稱，或補充新版支付頁關鍵字與正則，應對 UI 改版。';
+
+  @override
+  String get autoCaptureCustomRulesEmpty => '暫無自訂規則，可點擊下方按鈕新增拼多多、淘寶或自訂銀行通知規則';
+
+  @override
+  String get autoCaptureAddRule => '新增擷取規則';
+
+  @override
+  String get autoCaptureEditRule => '編輯擷取規則';
+
+  @override
+  String get autoCaptureDeleteRule => '刪除規則';
+
+  @override
+  String get autoCaptureRulePresets => '快速預設';
+
+  @override
+  String get autoCapturePresetPdd => '拼多多';
+
+  @override
+  String get autoCapturePresetTaobao => '淘寶';
+
+  @override
+  String get autoCapturePresetDidi => '滴滴出行';
+
+  @override
+  String get autoCapturePresetBankNotif => '任意通知/簡訊兜底';
+
+  @override
+  String get autoCaptureRuleName => '規則名稱';
+
+  @override
+  String get autoCaptureRuleNameHint => '如：拼多多消費';
+
+  @override
+  String get autoCaptureRulePackage => '應用套件名稱';
+
+  @override
+  String get autoCaptureRulePackageHint => '如 com.xunmeng.pinduoduo，通知通道支援 *';
+
+  @override
+  String get autoCaptureRuleAnyPackage => '任意通知/簡訊套件 (*)';
+
+  @override
+  String get autoCaptureRuleChannel => '監聽通道';
+
+  @override
+  String get autoCaptureChannelAccessibility => '無障礙';
+
+  @override
+  String get autoCaptureChannelNotification => '通知/簡訊';
+
+  @override
+  String get autoCaptureChannelBoth => '雙通道';
+
+  @override
+  String get autoCaptureRuleKeywords => '觸發關鍵字（逗號分隔，可選）';
+
+  @override
+  String get autoCaptureRuleKeywordsHint => '付款成功, 訂單支付完成';
+
+  @override
+  String get autoCaptureRuleAmountRegex => '金額正則（可選，優先取第 1 分組）';
+
+  @override
+  String get autoCaptureRuleAmountRegexHint => '實付[¥￥]?([0-9]+\\.[0-9]+)';
+
+  @override
+  String get autoCaptureRuleMerchantRegex => '商戶正則（可選，優先取第 1 分組）';
+
+  @override
+  String get autoCaptureRuleMerchantRegexHint => '商家[:：]\\s*([^\\n]+)';
+
+  @override
+  String get autoCaptureRuleAccountHint => '預設帳戶提示（可選）';
+
+  @override
+  String get autoCaptureRuleAccountHintPlaceholder => '如：微信 / 招行信用卡';
+
+  @override
+  String get autoCaptureRuleErrorName => '請輸入規則名稱';
+
+  @override
+  String get autoCaptureRuleErrorPackage => '請輸入合法 Android 套件名稱（僅通知通道支援 *）';
+
+  @override
+  String get autoCaptureRuleErrorRegex => '正則表達式語法無效，請檢查括號或跳脫字元';
+
+  @override
+  String get autoCaptureRuleErrorWildcardKeywords =>
+      '使用 * 萬用匹配任意通知時，請至少填寫 1 個觸發關鍵字';
+
+  @override
+  String get autoCaptureIosEntryTitle => '自動記帳（捷徑）';
+
+  @override
+  String get autoCaptureIosEntryDesc => '透過 iOS 交易/簡訊自動化與截圖捷徑實現自動入帳';
+
+  @override
+  String get autoCaptureIosSubtitle =>
+      'iOS 系統沙盒不允許第三方跨應用無障礙讀螢幕、通知攔截或全域懸浮窗，推薦透過 Apple 捷徑自動化等價接入。';
+
+  @override
+  String get autoCaptureIosBoundaryTitle => 'iOS 平台覆蓋邊界';
+
+  @override
+  String get autoCaptureIosBoundaryDesc =>
+      '無障礙讀螢幕、通知欄監聽與桌面懸浮窗僅支援 Android；iOS 可利用原生「捷徑 → 自動化」在 Apple Pay 交易、銀行簡訊到達或輕點背面截圖時自動呼叫蜜蜂記帳完成入帳。';
+
+  @override
+  String get autoCaptureIosSectionMethods => 'iOS 等價自動記帳方案';
+
+  @override
+  String get autoCaptureIosTextAutoTitle => 'Apple Pay / 銀行簡訊自動化';
+
+  @override
+  String get autoCaptureIosTextAutoDesc =>
+      '在蘋果「捷徑 → 自動化」新增「交易」或「訊息」觸發，拼接下方文字連結並開啟（需先設定文字 AI）：';
+
+  @override
+  String get autoCaptureIosCopyUrl => '複製連結';
+
+  @override
+  String get autoCaptureIosLinkCopied => '已複製文字自動記帳 URL 範本';
+
+  @override
+  String get autoCaptureIosScreenshotTitle => '截圖與輕點背面自動記帳（AppIntents）';
+
+  @override
+  String get autoCaptureIosScreenshotDesc => '前往設定 iOS 16+ 背景無感截圖辨識捷徑';
+
+  @override
+  String get autoCaptureIosUrlGuideTitle => '捷徑 URL 參數直記';
+
+  @override
+  String get autoCaptureIosUrlGuideDesc =>
+      '查看 beecount://add?... 等無需 AI 的結構化自動記帳連結';
 }

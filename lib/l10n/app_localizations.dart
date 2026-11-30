@@ -19592,6 +19592,318 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Failed to load auto capture status'**
   String get autoCaptureLoadError;
+
+  /// No description provided for @autoCapturePermSms.
+  ///
+  /// In en, this message translates to:
+  /// **'Bank SMS Broadcast (Optional)'**
+  String get autoCapturePermSms;
+
+  /// No description provided for @autoCapturePermSmsDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Listen only for new bank SMS broadcasts (never reads inbox) when notifications are suppressed'**
+  String get autoCapturePermSmsDesc;
+
+  /// No description provided for @autoCaptureStatusGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Granted'**
+  String get autoCaptureStatusGranted;
+
+  /// No description provided for @autoCaptureStatusOptionalNotGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Not Granted'**
+  String get autoCaptureStatusOptionalNotGranted;
+
+  /// No description provided for @autoCaptureAppSms.
+  ///
+  /// In en, this message translates to:
+  /// **'Bank SMS Broadcast'**
+  String get autoCaptureAppSms;
+
+  /// No description provided for @autoCaptureAppSmsDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Fallback capture for bank transaction SMS when notifications are absent'**
+  String get autoCaptureAppSmsDesc;
+
+  /// No description provided for @autoCaptureSectionCustomRules.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom Capture Rules'**
+  String get autoCaptureSectionCustomRules;
+
+  /// No description provided for @autoCaptureCustomRulesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add extra app packages, keywords, or regex rules for new payment apps or UI updates.'**
+  String get autoCaptureCustomRulesHint;
+
+  /// No description provided for @autoCaptureCustomRulesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No custom rules yet. Tap below to add extra apps, keywords, or regex overrides.'**
+  String get autoCaptureCustomRulesEmpty;
+
+  /// No description provided for @autoCaptureAddRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Add Capture Rule'**
+  String get autoCaptureAddRule;
+
+  /// No description provided for @autoCaptureEditRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit Capture Rule'**
+  String get autoCaptureEditRule;
+
+  /// No description provided for @autoCaptureDeleteRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete rule'**
+  String get autoCaptureDeleteRule;
+
+  /// No description provided for @autoCaptureRulePresets.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick Presets'**
+  String get autoCaptureRulePresets;
+
+  /// No description provided for @autoCapturePresetPdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinduoduo'**
+  String get autoCapturePresetPdd;
+
+  /// No description provided for @autoCapturePresetTaobao.
+  ///
+  /// In en, this message translates to:
+  /// **'Taobao'**
+  String get autoCapturePresetTaobao;
+
+  /// No description provided for @autoCapturePresetDidi.
+  ///
+  /// In en, this message translates to:
+  /// **'DiDi'**
+  String get autoCapturePresetDidi;
+
+  /// No description provided for @autoCapturePresetBankNotif.
+  ///
+  /// In en, this message translates to:
+  /// **'Any Notification / SMS'**
+  String get autoCapturePresetBankNotif;
+
+  /// No description provided for @autoCaptureRuleName.
+  ///
+  /// In en, this message translates to:
+  /// **'Rule Name'**
+  String get autoCaptureRuleName;
+
+  /// No description provided for @autoCaptureRuleNameHint.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. Pinduoduo Payment'**
+  String get autoCaptureRuleNameHint;
+
+  /// No description provided for @autoCaptureRulePackage.
+  ///
+  /// In en, this message translates to:
+  /// **'Package Name'**
+  String get autoCaptureRulePackage;
+
+  /// No description provided for @autoCaptureRulePackageHint.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. com.xunmeng.pinduoduo (* for any notification)'**
+  String get autoCaptureRulePackageHint;
+
+  /// No description provided for @autoCaptureRuleAnyPackage.
+  ///
+  /// In en, this message translates to:
+  /// **'Any notification/SMS (*)'**
+  String get autoCaptureRuleAnyPackage;
+
+  /// No description provided for @autoCaptureRuleChannel.
+  ///
+  /// In en, this message translates to:
+  /// **'Channel'**
+  String get autoCaptureRuleChannel;
+
+  /// No description provided for @autoCaptureChannelAccessibility.
+  ///
+  /// In en, this message translates to:
+  /// **'Accessibility'**
+  String get autoCaptureChannelAccessibility;
+
+  /// No description provided for @autoCaptureChannelNotification.
+  ///
+  /// In en, this message translates to:
+  /// **'Notification/SMS'**
+  String get autoCaptureChannelNotification;
+
+  /// No description provided for @autoCaptureChannelBoth.
+  ///
+  /// In en, this message translates to:
+  /// **'Both'**
+  String get autoCaptureChannelBoth;
+
+  /// No description provided for @autoCaptureRuleKeywords.
+  ///
+  /// In en, this message translates to:
+  /// **'Trigger Keywords (comma-separated, optional)'**
+  String get autoCaptureRuleKeywords;
+
+  /// No description provided for @autoCaptureRuleKeywordsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment successful, Paid'**
+  String get autoCaptureRuleKeywordsHint;
+
+  /// No description provided for @autoCaptureRuleAmountRegex.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount Regex (optional, group 1 preferred)'**
+  String get autoCaptureRuleAmountRegex;
+
+  /// No description provided for @autoCaptureRuleAmountRegexHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Paid\\s*[¥￥\$]?([0-9]+\\.[0-9]+)'**
+  String get autoCaptureRuleAmountRegexHint;
+
+  /// No description provided for @autoCaptureRuleMerchantRegex.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant Regex (optional, group 1 preferred)'**
+  String get autoCaptureRuleMerchantRegex;
+
+  /// No description provided for @autoCaptureRuleMerchantRegexHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant[:：]\\s*([^\\n]+)'**
+  String get autoCaptureRuleMerchantRegexHint;
+
+  /// No description provided for @autoCaptureRuleAccountHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Default Account Hint (optional)'**
+  String get autoCaptureRuleAccountHint;
+
+  /// No description provided for @autoCaptureRuleAccountHintPlaceholder.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. WeChat / Chase Card'**
+  String get autoCaptureRuleAccountHintPlaceholder;
+
+  /// No description provided for @autoCaptureRuleErrorName.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter a rule name'**
+  String get autoCaptureRuleErrorName;
+
+  /// No description provided for @autoCaptureRuleErrorPackage.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid Android package name (* allowed for Notification/SMS only)'**
+  String get autoCaptureRuleErrorPackage;
+
+  /// No description provided for @autoCaptureRuleErrorRegex.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid regular expression syntax'**
+  String get autoCaptureRuleErrorRegex;
+
+  /// No description provided for @autoCaptureRuleErrorWildcardKeywords.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter at least one trigger keyword when using * wildcard'**
+  String get autoCaptureRuleErrorWildcardKeywords;
+
+  /// No description provided for @autoCaptureIosEntryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto Capture (Shortcuts)'**
+  String get autoCaptureIosEntryTitle;
+
+  /// No description provided for @autoCaptureIosEntryDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Use iOS Wallet/SMS Shortcuts automations & screenshot AppIntents'**
+  String get autoCaptureIosEntryDesc;
+
+  /// No description provided for @autoCaptureIosSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'iOS sandboxing prohibits cross-app accessibility reading, notification interception, and system overlays. Use Apple Shortcuts automations instead.'**
+  String get autoCaptureIosSubtitle;
+
+  /// No description provided for @autoCaptureIosBoundaryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'iOS Platform Boundary'**
+  String get autoCaptureIosBoundaryTitle;
+
+  /// No description provided for @autoCaptureIosBoundaryDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Accessibility, notification access, and system overlays are Android-only. On iOS, Shortcuts automations for Apple Pay transactions, bank SMS, and Back Tap screenshots trigger BeeCount automatically.'**
+  String get autoCaptureIosBoundaryDesc;
+
+  /// No description provided for @autoCaptureIosSectionMethods.
+  ///
+  /// In en, this message translates to:
+  /// **'iOS Automation Paths'**
+  String get autoCaptureIosSectionMethods;
+
+  /// No description provided for @autoCaptureIosTextAutoTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Apple Pay & Bank SMS Automation'**
+  String get autoCaptureIosTextAutoTitle;
+
+  /// No description provided for @autoCaptureIosTextAutoDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a Shortcuts automation on Transaction or Message and open this URL with the text (requires Text AI):'**
+  String get autoCaptureIosTextAutoDesc;
+
+  /// No description provided for @autoCaptureIosCopyUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy URL'**
+  String get autoCaptureIosCopyUrl;
+
+  /// No description provided for @autoCaptureIosLinkCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-capture URL template copied'**
+  String get autoCaptureIosLinkCopied;
+
+  /// No description provided for @autoCaptureIosScreenshotTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Screenshot & Back Tap Billing (AppIntents)'**
+  String get autoCaptureIosScreenshotTitle;
+
+  /// No description provided for @autoCaptureIosScreenshotDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Configure iOS 16+ background screenshot recognition shortcut'**
+  String get autoCaptureIosScreenshotDesc;
+
+  /// No description provided for @autoCaptureIosUrlGuideTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shortcuts URL Scheme Guide'**
+  String get autoCaptureIosUrlGuideTitle;
+
+  /// No description provided for @autoCaptureIosUrlGuideDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'View structured beecount://add?... links that work without AI'**
+  String get autoCaptureIosUrlGuideDesc;
 }
 
 class _AppLocalizationsDelegate

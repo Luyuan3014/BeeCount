@@ -11664,4 +11664,179 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get autoCaptureLoadError => 'Failed to load auto capture status';
+
+  @override
+  String get autoCapturePermSms => 'Bank SMS Broadcast (Optional)';
+
+  @override
+  String get autoCapturePermSmsDesc =>
+      'Listen only for new bank SMS broadcasts (never reads inbox) when notifications are suppressed';
+
+  @override
+  String get autoCaptureStatusGranted => 'Granted';
+
+  @override
+  String get autoCaptureStatusOptionalNotGranted => 'Not Granted';
+
+  @override
+  String get autoCaptureAppSms => 'Bank SMS Broadcast';
+
+  @override
+  String get autoCaptureAppSmsDesc =>
+      'Fallback capture for bank transaction SMS when notifications are absent';
+
+  @override
+  String get autoCaptureSectionCustomRules => 'Custom Capture Rules';
+
+  @override
+  String get autoCaptureCustomRulesHint =>
+      'Add extra app packages, keywords, or regex rules for new payment apps or UI updates.';
+
+  @override
+  String get autoCaptureCustomRulesEmpty =>
+      'No custom rules yet. Tap below to add extra apps, keywords, or regex overrides.';
+
+  @override
+  String get autoCaptureAddRule => 'Add Capture Rule';
+
+  @override
+  String get autoCaptureEditRule => 'Edit Capture Rule';
+
+  @override
+  String get autoCaptureDeleteRule => 'Delete rule';
+
+  @override
+  String get autoCaptureRulePresets => 'Quick Presets';
+
+  @override
+  String get autoCapturePresetPdd => 'Pinduoduo';
+
+  @override
+  String get autoCapturePresetTaobao => 'Taobao';
+
+  @override
+  String get autoCapturePresetDidi => 'DiDi';
+
+  @override
+  String get autoCapturePresetBankNotif => 'Any Notification / SMS';
+
+  @override
+  String get autoCaptureRuleName => 'Rule Name';
+
+  @override
+  String get autoCaptureRuleNameHint => 'e.g. Pinduoduo Payment';
+
+  @override
+  String get autoCaptureRulePackage => 'Package Name';
+
+  @override
+  String get autoCaptureRulePackageHint =>
+      'e.g. com.xunmeng.pinduoduo (* for any notification)';
+
+  @override
+  String get autoCaptureRuleAnyPackage => 'Any notification/SMS (*)';
+
+  @override
+  String get autoCaptureRuleChannel => 'Channel';
+
+  @override
+  String get autoCaptureChannelAccessibility => 'Accessibility';
+
+  @override
+  String get autoCaptureChannelNotification => 'Notification/SMS';
+
+  @override
+  String get autoCaptureChannelBoth => 'Both';
+
+  @override
+  String get autoCaptureRuleKeywords =>
+      'Trigger Keywords (comma-separated, optional)';
+
+  @override
+  String get autoCaptureRuleKeywordsHint => 'Payment successful, Paid';
+
+  @override
+  String get autoCaptureRuleAmountRegex =>
+      'Amount Regex (optional, group 1 preferred)';
+
+  @override
+  String get autoCaptureRuleAmountRegexHint =>
+      'Paid\\s*[¥￥\$]?([0-9]+\\.[0-9]+)';
+
+  @override
+  String get autoCaptureRuleMerchantRegex =>
+      'Merchant Regex (optional, group 1 preferred)';
+
+  @override
+  String get autoCaptureRuleMerchantRegexHint => 'Merchant[:：]\\s*([^\\n]+)';
+
+  @override
+  String get autoCaptureRuleAccountHint => 'Default Account Hint (optional)';
+
+  @override
+  String get autoCaptureRuleAccountHintPlaceholder =>
+      'e.g. WeChat / Chase Card';
+
+  @override
+  String get autoCaptureRuleErrorName => 'Please enter a rule name';
+
+  @override
+  String get autoCaptureRuleErrorPackage =>
+      'Enter a valid Android package name (* allowed for Notification/SMS only)';
+
+  @override
+  String get autoCaptureRuleErrorRegex => 'Invalid regular expression syntax';
+
+  @override
+  String get autoCaptureRuleErrorWildcardKeywords =>
+      'Enter at least one trigger keyword when using * wildcard';
+
+  @override
+  String get autoCaptureIosEntryTitle => 'Auto Capture (Shortcuts)';
+
+  @override
+  String get autoCaptureIosEntryDesc =>
+      'Use iOS Wallet/SMS Shortcuts automations & screenshot AppIntents';
+
+  @override
+  String get autoCaptureIosSubtitle =>
+      'iOS sandboxing prohibits cross-app accessibility reading, notification interception, and system overlays. Use Apple Shortcuts automations instead.';
+
+  @override
+  String get autoCaptureIosBoundaryTitle => 'iOS Platform Boundary';
+
+  @override
+  String get autoCaptureIosBoundaryDesc =>
+      'Accessibility, notification access, and system overlays are Android-only. On iOS, Shortcuts automations for Apple Pay transactions, bank SMS, and Back Tap screenshots trigger BeeCount automatically.';
+
+  @override
+  String get autoCaptureIosSectionMethods => 'iOS Automation Paths';
+
+  @override
+  String get autoCaptureIosTextAutoTitle => 'Apple Pay & Bank SMS Automation';
+
+  @override
+  String get autoCaptureIosTextAutoDesc =>
+      'Create a Shortcuts automation on Transaction or Message and open this URL with the text (requires Text AI):';
+
+  @override
+  String get autoCaptureIosCopyUrl => 'Copy URL';
+
+  @override
+  String get autoCaptureIosLinkCopied => 'Auto-capture URL template copied';
+
+  @override
+  String get autoCaptureIosScreenshotTitle =>
+      'Screenshot & Back Tap Billing (AppIntents)';
+
+  @override
+  String get autoCaptureIosScreenshotDesc =>
+      'Configure iOS 16+ background screenshot recognition shortcut';
+
+  @override
+  String get autoCaptureIosUrlGuideTitle => 'Shortcuts URL Scheme Guide';
+
+  @override
+  String get autoCaptureIosUrlGuideDesc =>
+      'View structured beecount://add?... links that work without AI';
 }
