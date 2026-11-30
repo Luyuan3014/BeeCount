@@ -178,6 +178,13 @@ void main() {
           : x.autoScreenshotBillingIosTitle;
       expect(find.widgetWithText(BeeMenuRow, title),
           policy.screenshot ? findsOneWidget : findsNothing);
+      expect(
+          find.widgetWithText(
+              BeeMenuRow,
+              policy.android
+                  ? x.autoCaptureEntryTitle
+                  : x.autoCaptureIosEntryTitle),
+          findsOneWidget);
       expect(find.widgetWithText(BeeMenuRow, x.shortcutsGuide), findsOneWidget);
       expect(
           find.widgetWithText(BeeMenuRow, x.aiSettingsTitle), findsOneWidget);
