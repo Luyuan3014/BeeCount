@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class OverlayHelperUnitTest {
 
@@ -127,5 +128,43 @@ class OverlayHelperUnitTest {
         assertEquals("微信", transferTx.accountHint)
         assertEquals("招商银行(6688)", transferTx.toAccountHint)
         assertEquals(listOf("周转", "提现"), transferTx.tags)
+    }
+
+    @Test
+    fun resolvesAppLocaleOverSystemLocaleAndLocalizesHints() {
+        assertEquals(
+            Locale.SIMPLIFIED_CHINESE,
+            OverlayPresentationHelper.resolveOverlayLocale("zh", null, listOf(Locale.US)),
+        )
+        assertEquals(
+            Locale("zh", "TW"),
+            OverlayPresentationHelper.resolveOverlayLocale("zh", "TW", listOf(Locale.US)),
+        )
+        assertEquals(
+            Locale.ENGLISH,
+            OverlayPresentationHelper.resolveOverlayLocale("en", null, listOf(Locale.SIMPLIFIED_CHINESE)),
+        )
+        assertEquals(
+            Locale.ENGLISH,
+            OverlayPresentationHelper.resolveOverlayLocale("ko", null, listOf(Locale.SIMPLIFIED_CHINESE)),
+        )
+        assertEquals(
+            Locale.ENGLISH,
+            OverlayPresentationHelper.resolveOverlayLocale(null, null, listOf(Locale.US)),
+        )
+        assertEquals(
+            Locale("zh", "TW"),
+            OverlayPresentationHelper.resolveOverlayLocale(null, null, listOf(Locale("zh", "HK"))),
+        )
+
+        assertEquals("Dining", OverlayPresentationHelper.localizeCategory("餐饮", emptyList(), Locale.ENGLISH))
+        assertEquals("餐飲", OverlayPresentationHelper.localizeCategory("餐饮", emptyList(), Locale("zh", "TW")))
+        assertEquals("Dining", OverlayPresentationHelper.localizeCategory("餐饮", listOf("Dining", "Transport"), Locale.SIMPLIFIED_CHINESE))
+        assertEquals("WeChat", OverlayPresentationHelper.localizeAccount("微信", emptyList(), Locale.ENGLISH))
+        assertEquals("支付寶", OverlayPresentationHelper.localizeAccount("支付宝", emptyList(), Locale("zh", "TW")))
+        assertEquals(listOf("Luckin", "Daily"), OverlayPresentationHelper.localizeTags(listOf("瑞幸", "日常"), emptyList(), Locale.ENGLISH))
+        assertEquals("☕", OverlayPresentationHelper.categoryBadgeSymbol("Dining"))
+        assertEquals("🚕", OverlayPresentationHelper.categoryBadgeSymbol("Transport"))
+        assertEquals("⇄", OverlayPresentationHelper.categoryBadgeSymbol("Transfer", ParsedTransaction.TYPE_TRANSFER))
     }
 }
