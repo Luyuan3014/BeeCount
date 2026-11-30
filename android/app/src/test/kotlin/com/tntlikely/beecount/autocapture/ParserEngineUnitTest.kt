@@ -137,4 +137,76 @@ class ParserEngineUnitTest {
         assertEquals("", downgraded.merchant)
         assertEquals("招商银行信用卡(6688)", downgraded.accountHint)
     }
+
+    @Test
+    fun parsesTransfersTagsAndAiTransferMerge() {
+        val explicitMove = RegexTransactionParser.parse(
+            rawText = "从微信零钱转出500.00元到招商银行(6688)",
+            packageName = "com.tencent.mm",
+        )
+        assertEquals(ParsedTransaction.TYPE_TRANSFER, explicitMove.type)
+        assertEquals(500.0, explicitMove.amount, 0.001)
+        assertEquals("转账", explicitMove.categoryHint)
+        assertEquals("微信", explicitMove.accountHint)
+        assertEquals("招商银行(6688)", explicitMove.toAccountHint)
+        assertEquals(RegexTransactionParser.CONFIDENCE_COMPLETE, explicitMove.confidence, 0.001f)
+
+        val yuebaoMove = RegexTransactionParser.parse(
+            rawText = "支付宝\n转入余额宝 1000.00元",
+            packageName = "com.eg.android.AlipayGphone",
+        )
+        assertEquals(ParsedTransaction.TYPE_TRANSFER, yuebaoMove.type)
+        assertEquals("支付宝", yuebaoMove.accountHint)
+        assertEquals("余额宝", yuebaoMove.toAccountHint)
+
+        val withdraw = RegexTransactionParser.parse(
+            rawText = "微信零钱提现到招商银行尾号6688 200.00元",
+            packageName = "com.tencent.mm",
+        )
+        assertEquals(ParsedTransaction.TYPE_TRANSFER, withdraw.type)
+        assertEquals("微信", withdraw.accountHint)
+        assertEquals("招商银行(6688)", withdraw.toAccountHint)
+
+        val repayment = RegexTransactionParser.parse(
+            rawText = "支付宝\n花呗自动还款 1200.00元",
+            packageName = "com.eg.android.AlipayGphone",
+        )
+        assertEquals(ParsedTransaction.TYPE_TRANSFER, repayment.type)
+        assertEquals("支付宝", repayment.accountHint)
+        assertEquals("花呗", repayment.toAccountHint)
+
+        val tagged = RegexTransactionParser.parse(
+            rawText = "瑞幸咖啡\n￥18.50\n加班餐",
+            packageName = "com.tencent.mm",
+            knownTags = listOf("加班餐", "通勤"),
+            autoTagsEnabled = true,
+        )
+        assertTrue(tagged.tags.contains("加班餐"))
+        assertTrue(tagged.tags.contains("瑞幸"))
+
+        val tagsDisabled = RegexTransactionParser.parse(
+            rawText = "瑞幸咖啡\n￥18.50\n加班餐",
+            packageName = "com.tencent.mm",
+            knownTags = listOf("加班餐"),
+            autoTagsEnabled = false,
+        )
+        assertTrue(tagsDisabled.tags.isEmpty())
+
+        val aiTransfer = AutoCaptureManager.mergeAiResult(
+            regexFallback = ParsedTransaction(amount = 300.0),
+            aiMap = mapOf(
+                "type" to "transfer",
+                "amount" to 300.0,
+                "accountName" to "微信",
+                "toAccountName" to "招商银行(6688)",
+                "tags" to listOf("周转"),
+                "note" to "卡内周转",
+            ),
+        )
+        assertEquals(ParsedTransaction.TYPE_TRANSFER, aiTransfer.type)
+        assertEquals("转账", aiTransfer.categoryHint)
+        assertEquals("微信", aiTransfer.accountHint)
+        assertEquals("招商银行(6688)", aiTransfer.toAccountHint)
+        assertEquals(listOf("周转"), aiTransfer.tags)
+    }
 }
