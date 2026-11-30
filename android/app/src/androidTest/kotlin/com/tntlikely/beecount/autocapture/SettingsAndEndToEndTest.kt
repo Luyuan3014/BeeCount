@@ -107,6 +107,25 @@ class SettingsAndEndToEndTest {
         assertTrue(reloaded.autoConfirmEnabled)
         assertTrue(reloaded.monitoredPackages.isEmpty())
         assertFalse(AutoCaptureSettings.isCaptureAllowed(appContext, "com.tencent.mm", CaptureSource.ACCESSIBILITY))
+
+        AutoCaptureSettings.saveFromArgs(
+            appContext,
+            mapOf(
+                "masterEnabled" to true,
+                "customRules" to listOf(
+                    mapOf(
+                        "id" to "pdd-e2e",
+                        "name" to "拼多多",
+                        "packageName" to "com.xunmeng.pinduoduo",
+                        "channel" to "both",
+                        "keywords" to listOf("付款成功"),
+                        "enabled" to true,
+                    ),
+                ),
+            ),
+        )
+        assertTrue(AutoCaptureSettings.isCaptureAllowed(appContext, "com.xunmeng.pinduoduo", CaptureSource.ACCESSIBILITY))
+        assertTrue(AutoCaptureSettings.getAccessibilityTargetPackages(appContext).contains("com.xunmeng.pinduoduo"))
     }
 
     @Test
@@ -116,6 +135,7 @@ class SettingsAndEndToEndTest {
         assertTrue(perms.containsKey(AutoCaptureSettings.PERM_NOTIFICATION))
         assertTrue(perms.containsKey(AutoCaptureSettings.PERM_OVERLAY))
         assertTrue(perms.containsKey(AutoCaptureSettings.PERM_BATTERY))
+        assertTrue(perms.containsKey(AutoCaptureSettings.PERM_SMS))
         assertEquals(Build.VERSION.SDK_INT, perms["sdkInt"])
     }
 

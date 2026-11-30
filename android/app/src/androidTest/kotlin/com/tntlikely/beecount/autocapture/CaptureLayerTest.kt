@@ -9,6 +9,7 @@ import com.tntlikely.beecount.autocapture.capture.PaymentAccessibilityService
 import com.tntlikely.beecount.autocapture.capture.PaymentNotificationService
 import com.tntlikely.beecount.autocapture.capture.RawPaymentEvent
 import com.tntlikely.beecount.autocapture.capture.SlidingWindowCaptureBus
+import com.tntlikely.beecount.autocapture.capture.SmsTransactionReceiver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -43,6 +44,10 @@ class CaptureLayerTest {
         assertEquals(
             1850L,
             SlidingWindowCaptureBus.extractPrimaryAmountCents("支付成功\n18.50"),
+        )
+        assertEquals(
+            1850L,
+            SlidingWindowCaptureBus.extractPrimaryAmountCents("付款完成\n瑞幸咖啡\n¥\n18\n.50\n零钱"),
         )
         assertNull(
             SlidingWindowCaptureBus.extractPrimaryAmountCents("您尾号8848卡11月28日19:30登录网银"),
@@ -156,6 +161,13 @@ class CaptureLayerTest {
         )
         assertNotNull(bankEvent)
         assertEquals(1850L, bankEvent!!.amountCents)
+        val smsEvent = SmsTransactionReceiver.buildQualifiedEvent(
+            sender = "95555",
+            body = "【招商银行】您尾号6688信用卡消费18.50元人民币。",
+            timestampMs = 210L,
+        )
+        assertNotNull(smsEvent)
+        assertEquals(CaptureSource.SMS, smsEvent!!.source)
         assertEquals(CaptureSource.NOTIFICATION, bankEvent.source)
 
         // Exercise real singleton Logcat output for Gate 1 verification
