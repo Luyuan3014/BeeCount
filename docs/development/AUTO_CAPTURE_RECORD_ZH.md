@@ -252,3 +252,44 @@
 | 添加采集规则弹窗（拼多多预设已填充） | [04_custom_rule_dialog.png](screenshots/auto_capture_7_1/04_custom_rule_dialog.png) |
 | 规则保存后的自定义采集规则列表 | [05_custom_rule_saved.png](screenshots/auto_capture_7_1/05_custom_rule_saved.png) |
 | 真机顶部模拟消费悬浮窗实况（瑞幸咖啡 `-¥18.50`） | [06_simulated_overlay.png](screenshots/auto_capture_7_1/06_simulated_overlay.png) |
+
+---
+
+## 9. 7.2 阶段：悬浮窗全交互、转账、标签与跳转完整记账页（含真机实测与截图）
+
+### 9.1 核心改造与模块协同
+- **数据模型与解析层（Android 原生）**：`ParsedTransaction` 与 `RegexTransactionParser` 新增 `TYPE_TRANSFER`、`TRANSFER_CATEGORY`、`toAccountHint` 与 `tags`，补充转账/还款/提现/充值词典与出/入账户提取，并受 `smartBillingAutoTags`（`auto_tags_enabled`）与已同步 `knownTags` 控制。
+- **悬浮窗全交互（`AutoRecordOverlayManager` / `overlay_auto_record.xml` / 多语言文案）**：
+  - 顶部类型胶囊支持 `支出 / 收入 / 转账` 即时切换，切至 `transfer` 后隐藏分类、并排展示转出（`From:...`）/ 转入（`To:...`）账户且采用 `⇄` 徽标与无符号金额显示。
+  - 新增标签多选芯片条（点击 `#标签` 打开后保持展开直至点击「完成」）。
+  - 点击金额、商户或「编辑」展开内联输入面板，动态清除/恢复 `FLAG_NOT_FOCUSABLE` 拉起输入法，拒绝 `<= 0` 非法金额，应用后即时重绑金额与备注。
+  - 新增「完整记账」动作，在不触发自动/手动确认入账的前提下关闭浮窗并发起定向 `beecount://new?...` 深链直达预填完整记账页。
+- **双模落库与深链预填（Flutter + SQLite Fallback）**：
+  - `AutoCaptureRepository`、`AutoCaptureChannel`、`NativeSqliteFallbackWriter`、`AppLinkService`、`pendingNewTransactionParamsProvider`、`main.dart` 与 `app.dart` 支持转账（带跨币种账户匹配守卫）、标签写入/重算刷新（含 `ledger_id = 0` 的云同步 `local_changes` 追踪）以及冷/热启动预填进入 `TransactionEditorPage`。
+
+### 9.2 真机隔离实测与自动化验证摘要
+- **实测设备与隔离**：`NX741J`（序列号 `324753101270`，Android 16 / SDK 36，分辨率 `1216x2688`），仅安装并测试隔离包 `com.tntlikely.beecount.custom` 与测试包 `com.tntlikely.beecount.custom.test`；实测前完成私有数据库与偏好备份，结束后完整恢复 `beecount.sqlite`（`278528` 字节）与 `shared_prefs` 至测试前基线，正式包 `com.tntlikely.beecount` 全程未触碰。
+- **Android JVM 单元测试**（`.\gradlew.bat --offline --no-daemon :app:testDevDebugUnitTest --rerun-tasks --tests "com.tntlikely.beecount.autocapture.*"`）：**18/18 通过**（`CaptureRuleAndSmsUnitTest` 5 + `OverlayHelperUnitTest` 5 + `ParserEngineUnitTest` 3 + `SettingsHelperUnitTest` 3 + `StorageHelperUnitTest` 2，0 失败 0 跳过）。
+- **Android 真机仪器测试**（`adb -s 324753101270 shell am instrument -w -e package com.tntlikely.beecount.autocapture com.tntlikely.beecount.custom.test/androidx.test.runner.AndroidJUnitRunner`）：**24/24 用例全部通过**，耗时 `5.285s`（`CaptureLayerTest` 3 + `DualModePersistenceTest` 5 + `OverlayManagerTest` 9 + `ParserEngineTest` 4 + `SettingsAndEndToEndTest` 3）。
+- **Flutter 静态分析与单元测试**：
+  - `flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib test`：0 error（`lib/features/auto_capture`、`test/features/auto_capture`、`lib/services/platform/app_link_service.dart` 0 error / 0 warning）。
+  - `flutter test --no-pub --reporter compact test/features/auto_capture test/widget/widget_spec_test.dart test/widgets/v4_transfer_flow_test.dart test/widgets/v4_transfer_inline_test.dart test/widgets/v4_smart_billing_page_test.dart test/widgets/v4_smart_billing_geometry_test.dart test/widgets/v4_smart_billing_gallery_test.dart`：**73/73 通过**。
+- **真机端到端手势与深链实测链路**：
+  1. 触发「模拟测试悬浮窗」展示 3.5 秒自动确认卡片并自动关联 `#瑞幸` 标签；Logcat 捕获 `[PARSE]` → `[OVERLAY] shown` → `[OVERLAY] confirmed mode=auto` → `[PERSIST] mode=flutter_channel`。
+  2. 点击类型胶囊暂停倒计时并切换为 `Transfer`，分别将转出账户与转入账户切换为真实账户 `A` → `WeChat`；水平滑动芯片条打开多选标签并叠加 `#日常`（`tags=[瑞幸, 日常]`）。
+  3. 点击「Edit」在真实系统输入法焦点下校验非法金额 `0` 报错（`Enter a valid amount > 0`），修改金额为 `6680` 与备注后「Apply」生效。
+  4. 点击「Full Edit」通过 `beecount://new?type=transfer&amount=6680.00&...` 热跳直达 `TransactionEditorPage`（转账页签、账户、金额、备注与双标签完整预填），保存后首页明细实时展示 `A → WeChat 6,680.00` 且不影响本月支出统计。
+  5. 额外验证了「悬浮窗内直接切换转账并点击 Save 立即入账」、「右滑手势丢弃（`swipe_dismiss`）」、「深色模式悬浮窗（`dark=true`）」与「强杀进程后的冷启动 `beecount://new?type=transfer...` 深链直达编辑页」。
+
+### 9.3 7.2 阶段真机截图留档
+| 场景 | 截图文件 |
+|---|---|
+| 模拟测试悬浮窗初始倒计时（自动关联 `#瑞幸`） | [01_overlay_initial.png](screenshots/auto_capture_7_2/01_overlay_initial.png) |
+| 点击类型胶囊暂停并展开收支/转账切换与操作栏 | [02_overlay_type_picker.png](screenshots/auto_capture_7_2/02_overlay_type_picker.png) |
+| 切换为转账模式并绑定转出/转入账户（`A` → `WeChat`） | [03_overlay_transfer_accounts.png](screenshots/auto_capture_7_2/03_overlay_transfer_accounts.png) |
+| 多选标签芯片条（叠加 `#瑞幸` 与 `#日常`） | [04_overlay_tag_picker.png](screenshots/auto_capture_7_2/04_overlay_tag_picker.png) |
+| 内联编辑焦点拉起输入法与非法金额 `0` 校验提示 | [05_overlay_inline_edit_validation.png](screenshots/auto_capture_7_2/05_overlay_inline_edit_validation.png) |
+| 应用内联金额与备注修改后的转账悬浮窗状态 | [06_overlay_edited_transfer.png](screenshots/auto_capture_7_2/06_overlay_edited_transfer.png) |
+| 「Full Edit」深链直达完整记账页并预填全部转账字段 | [07_full_editor_prefilled.png](screenshots/auto_capture_7_2/07_full_editor_prefilled.png) |
+| 深色模式悬浮窗卡片渲染（`dark=true`） | [08_overlay_dark_mode.png](screenshots/auto_capture_7_2/08_overlay_dark_mode.png) |
+| 入账后首页明细实况（转账与自动关联标签） | [09_home_after_transfer.png](screenshots/auto_capture_7_2/09_home_after_transfer.png) |
