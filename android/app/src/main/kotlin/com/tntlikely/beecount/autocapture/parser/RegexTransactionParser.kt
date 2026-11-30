@@ -11,12 +11,14 @@ object RegexTransactionParser {
     const val CONFIDENCE_NONE = 0.15f
 
     private val INCOME_PATTERN = Regex(
-        "(?:退款成功|退款到账|已退款|已退回|退回|收到.{0,16}(?:转账|收款|红包)|向(?:你|您)转账|微信收款|二维码收款|收款到账|收款金额|已存入|存入余额|入账|到账|工资|薪资|报销到账|转入\\s*[0-9])",
+        "(?:退款成功|退款到账|已退款|已退回|退回|收到.{0,16}(?:转账|收款|红包)|向(?:你|您)转账|微信收款|二维码收款|收款到账|收款金额|已存入|存入余额|入账|到账|工资|薪资|报销到账|转入\\s*[0-9]|received|refund|salary)",
+        RegexOption.IGNORE_CASE,
     )
     private val EXPENSE_STRONG_PATTERN = Regex(
-        "(?:付款给|支付给|收款方|收款商户|收款人|商户名称|商家名称|实付款|实付|消费|支出|扣款|自动扣款|免密支付|代扣|快捷支付|POS消费|银联消费)",
+        "(?:付款给|支付给|收款方|收款商户|收款人|商户名称|商家名称|实付款|实付|消费|支出|扣款|自动扣款|免密支付|代扣|快捷支付|POS消费|银联消费|paid|payment)",
+        RegexOption.IGNORE_CASE,
     )
-    private val REFUND_PATTERN = Regex("(?:退款|退回|退货|返现)")
+    private val REFUND_PATTERN = Regex("(?:退款|退回|退货|返现|refund)", RegexOption.IGNORE_CASE)
     private val EXPLICIT_TRANSFER_FROM_TO_REGEX = Regex(
         "从\\s*([^，。；;\\n]{2,20}?)\\s*(?:转出|转账|转|划转|充值|提现)\\s*[¥￥$]?\\s*[0-9,.]+\\s*元?\\s*(?:到|至|转入|进入)\\s*([^，。；;\\n]{2,20})",
     )
@@ -108,6 +110,14 @@ object RegexTransactionParser {
     )
     private val USED_FOR_REGEX = Regex(
         "用于\\s*([^\\s，。；;\\n]{2,24}?)(?:消费|付款|扣款)?(?:\\s|[0-9,.]+元|[，。；;]|$)",
+    )
+    private val ENGLISH_PAID_TO_REGEX = Regex(
+        "(?:paid|payment(?:\\s+of)?)\\s*[¥￥$]?\\s*[0-9,.]+\\s*(?:to|at)\\s+([^\\n,.!?]{2,32})",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ENGLISH_RECEIVED_FROM_REGEX = Regex(
+        "received\\s*[¥￥$]?\\s*[0-9,.]+\\s*from\\s+([^\\n,.!?]{2,32})",
+        RegexOption.IGNORE_CASE,
     )
     private val INCOME_FROM_TRANSFER_REGEX = Regex(
         "([^\\s，。；;\\n]{1,20}?)\\s*向(?:你|您)转账",
@@ -655,11 +665,12 @@ object RegexTransactionParser {
             "com.sankuai.meituan" -> "美团"
             "com.jingdong.app.mall" -> "京东"
             else -> when {
-                text.contains("信用卡") -> "信用卡"
-                text.contains("储蓄卡") || text.contains("借记卡") || text.contains("银行卡") -> "银行卡"
-                text.contains("微信") -> "微信"
-                text.contains("支付宝") -> "支付宝"
-                text.contains("云闪付") -> "云闪付"
+                text.contains("信用卡") || text.contains("credit card", ignoreCase = true) -> "信用卡"
+                text.contains("储蓄卡") || text.contains("借记卡") || text.contains("银行卡") ||
+                    text.contains("debit card", ignoreCase = true) || text.contains("bank card", ignoreCase = true) -> "银行卡"
+                text.contains("微信") || text.contains("wechat", ignoreCase = true) -> "微信"
+                text.contains("支付宝") || text.contains("alipay", ignoreCase = true) -> "支付宝"
+                text.contains("云闪付") || text.contains("unionpay", ignoreCase = true) -> "云闪付"
                 else -> ""
             }
         }
@@ -690,6 +701,10 @@ object RegexTransactionParser {
                     if (cleaned.isNotEmpty()) return cleaned
                 }
             }
+            ENGLISH_RECEIVED_FROM_REGEX.find(text)?.let {
+                val cleaned = cleanMerchant(it.groupValues[1])
+                if (cleaned.isNotEmpty()) return cleaned
+            }
         }
 
         extractLabeledValue(text, lines, SAME_LINE_MERCHANT_REGEX, LABELED_MERCHANT_KEYS)?.let {
@@ -704,6 +719,7 @@ object RegexTransactionParser {
             AUTO_DEDUCT_COLON_REGEX,
             SENTENCE_AT_MERCHANT_REGEX,
             USED_FOR_REGEX,
+            ENGLISH_PAID_TO_REGEX,
         )
         for (pattern in sentencePatterns) {
             for (match in pattern.findAll(text)) {
