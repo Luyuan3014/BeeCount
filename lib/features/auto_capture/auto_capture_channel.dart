@@ -450,14 +450,28 @@ class AutoCaptureChannel {
       if (firstValid == null) return null;
 
       final note = (firstValid.note ?? '').trim();
+      final mappedType = switch (firstValid.type) {
+        BillType.income => 'income',
+        BillType.transfer => 'transfer',
+        _ => 'expense',
+      };
+      final accountName = mappedType == 'transfer'
+          ? (firstValid.fromAccount ?? firstValid.account ?? '').trim()
+          : (firstValid.account ?? firstValid.fromAccount ?? '').trim();
+      final toAccountName =
+          mappedType == 'transfer' ? (firstValid.toAccount ?? '').trim() : '';
       return <String, dynamic>{
-        'type': firstValid.type == BillType.income ? 'income' : 'expense',
+        'type': mappedType,
         'amount': firstValid.amount!.abs(),
         'merchant': note,
-        'categoryName': (firstValid.category ?? '').trim(),
-        'accountName':
-            (firstValid.account ?? firstValid.fromAccount ?? '').trim(),
+        'categoryName': mappedType == 'transfer'
+            ? '转账'
+            : (firstValid.category ?? '').trim(),
+        'accountName': accountName,
+        if (toAccountName.isNotEmpty) 'toAccountName': toAccountName,
         'note': note,
+        if (firstValid.tags != null && firstValid.tags!.isNotEmpty)
+          'tags': firstValid.tags,
       };
     } on TimeoutException {
       logger.warning(
