@@ -20,6 +20,7 @@ import 'package:beecount/providers/calendar_providers.dart';
 import 'package:beecount/providers/database_providers.dart';
 import 'package:beecount/providers/statistics_providers.dart';
 import 'package:beecount/providers/ui_state_providers.dart';
+import 'package:beecount/services/platform/app_link_service.dart';
 
 class _FakeExtractionEngine implements AiExtractionEngine {
   final Future<List<BillInfo>> Function(String text, AiExtractionContext ctx)
@@ -592,5 +593,148 @@ void main() {
     final simArgs = Map<String, dynamic>.from(recorded[4].arguments as Map);
     expect(simArgs['simulatePipeline'], isTrue);
     expect(simArgs['rawText'], contains('瑞幸咖啡'));
+  });
+
+  test('Phase 7.2 supports transfer AI parse, transfer + tag persistence, metadata tags, and new-editor deep link prefill',
+      () async {
+    final db = BeeDatabase.forTesting(NativeDatabase.memory());
+    final repo = LocalRepository(db);
+    final ledgerId = await repo.createLedger(name: '测试账本');
+    await repo.createCategory(name: '餐饮', kind: 'expense');
+    final wechatId = await repo.createAccount(
+      ledgerId: ledgerId,
+      name: '微信零钱',
+      type: 'wechat',
+      currency: 'CNY',
+    );
+    final cmbId = await repo.createAccount(
+      ledgerId: ledgerId,
+      name: '招行卡',
+      type: 'credit_card',
+      bankName: '招商银行',
+      cardLastFour: '6688',
+      currency: 'CNY',
+    );
+    final usdId = await repo.createAccount(
+      ledgerId: ledgerId,
+      name: '美元卡',
+      type: 'credit_card',
+      currency: 'USD',
+    );
+    await repo.createTag(name: '出差');
+    SharedPreferences.setMockInitialValues({'smartBillingAutoTags': false});
+
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        repositoryProvider.overrideWithValue(repo),
+        currentLedgerIdProvider.overrideWith((ref) => ledgerId),
+      ],
+    );
+    final bridge = AutoCaptureChannel.forTesting(
+      container,
+      isAiConfigured: () async => true,
+      customExtractor: ({required text, required ledgerId}) async => const [
+        BillInfo(
+          amount: 500.0,
+          note: '卡内周转',
+          type: BillType.transfer,
+          fromAccount: '微信零钱',
+          toAccount: '招商银行信用卡(6688)',
+          tags: ['周转'],
+        ),
+      ],
+    );
+
+    final aiTransfer = await invokeChannel('parseRawPaymentText', {
+      'rawText': '转出500元至招行6688',
+      'packageName': 'com.tencent.mm',
+    });
+    expect(aiTransfer, {
+      'type': 'transfer',
+      'amount': 500.0,
+      'merchant': '卡内周转',
+      'categoryName': '转账',
+      'accountName': '微信零钱',
+      'toAccountName': '招商银行信用卡(6688)',
+      'note': '卡内周转',
+      'tags': ['周转'],
+    });
+
+    final committed = await invokeChannel('commitAutoTransaction', {
+      'type': 'transfer',
+      'amount': 500.0,
+      'merchant': '微信 → 招行(6688)',
+      'accountName': '微信',
+      'toAccountName': '招商银行信用卡(6688)',
+      'note': '零钱还款',
+      'tags': ['出差', '还款'],
+    });
+    expect(committed, isTrue);
+
+    // Cross-currency target should be ignored on transfer write
+    await invokeChannel('commitAutoTransaction', {
+      'type': 'transfer',
+      'amount': 80.0,
+      'merchant': '跨币种测试',
+      'accountName': '微信',
+      'toAccountName': '美元卡',
+      'note': '跨币种测试',
+    });
+
+    final txs = await repo.getTransactionsByLedger(ledgerId);
+    expect(txs, hasLength(2));
+    final firstTx = txs.firstWhere((t) => t.amount == 500.0);
+    expect(firstTx.type, 'transfer');
+    expect(firstTx.accountId, wechatId);
+    expect(firstTx.toAccountId, cmbId);
+    final tagsForTx = await repo.getTagsForTransaction(firstTx.id);
+    expect(tagsForTx.map((t) => t.name).toSet(), {'出差', '还款'});
+
+    final crossTx = txs.firstWhere((t) => t.amount == 80.0);
+    expect(crossTx.accountId, wechatId);
+    expect(crossTx.toAccountId, isNull);
+    expect(crossTx.toAccountId, isNot(usdId));
+
+    final snap = await bridge.repository.buildMetadataSnapshot();
+    expect(snap['tags'], containsAll(['出差', '还款']));
+    expect(snap['autoTagsEnabled'], isFalse);
+
+    // Verify beecount://new?... prefill resolution via AppLinkService
+    final appLink = AppLinkService(container);
+    AppLinkAction? navAction;
+    AddTransactionParams? navParams;
+    appLink.onNavigate = (action, {params}) {
+      navAction = action;
+      navParams = params;
+    };
+    final linkRes = await appLink.handleUrl(
+      Uri.parse(
+        'beecount://new?type=transfer&amount=500.00&note=${Uri.encodeComponent('零钱还款')}'
+        '&account=${Uri.encodeComponent('微信')}'
+        '&to_account=${Uri.encodeComponent('招商银行信用卡(6688)')}'
+        '&tags=${Uri.encodeComponent('出差,新标签')}',
+      ),
+    );
+    expect(linkRes.success, isTrue);
+    expect(navAction, AppLinkAction.newTransaction);
+    expect(navParams?.type, 'transfer');
+    expect(navParams?.amount, 500.0);
+    expect(navParams?.note, '零钱还款');
+    expect(navParams?.accountId, wechatId);
+    expect(navParams?.toAccountId, cmbId);
+    expect(navParams?.tagIds, hasLength(2));
+
+    // Legacy beecount://new?type=expense&category=12 stays numeric
+    final legacyRes =
+        await appLink.handleUrl(Uri.parse('beecount://new?type=expense&category=12'));
+    expect(legacyRes.success, isTrue);
+    expect(navParams?.categoryId, 12);
+    expect(navParams?.amount, 0.0);
+
+    appLink.dispose();
+    bridge.dispose();
+    container.dispose();
+    await db.close();
   });
 }
