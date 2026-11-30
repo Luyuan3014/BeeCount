@@ -187,9 +187,9 @@ Agent 在开发过程中每次自检必须核对以下四项：
 - **[已解决] 银行/短信动账扩展**：扩充通知栏内置银行包名/特征词并支持通配（`*`）规则兜底；新增可选 `RECEIVE_SMS` 广播接收器 `SmsTransactionReceiver`（仅实时监听新到动账短信广播，不读取历史收件箱），经 `CaptureEventBus` 15 秒窗口统一去重。
 - **[已解决平台入口] iOS 入口与沙盒边界说明**：`smart_billing_entries.dart` 已在 iOS 同步展示「自动记账（快捷指令）」入口；受苹果系统沙盒限制，iOS 仍无跨 App 无障碍读屏与通知拦截能力，页面明确说明边界并提供 Apple Pay「交易」/银行短信「信息」自动化模板（`beecount://auto-billing?text=`）、截图 `AppIntents` 及 URL Scheme 指南入口。
 
-### 7.2 悬浮窗交互与交易类型边界
-- **悬浮窗仅支持轻修正**：`AutoRecordOverlayManager` 当前仅支持在卡片内点击切换分类与账户、触摸暂停倒计时、左右滑动丢弃及确认入账；不支持直接修改金额、商户/备注或收支类型，也未提供“跳转 App 完整记账页编辑”入口。
-- **不支持转账与标签**：`ParsedTransaction` 与 `RegexTransactionParser` 仅覆盖 `expense` 与 `income`，暂不支持自动识别转账（`transfer`）及自动绑定标签（tags）。
+### 7.2 悬浮窗交互与交易类型边界（已于 7.2 阶段完善）
+- **[已解决] 悬浮窗全交互与完整记账页跳转**：`AutoRecordOverlayManager` 新增交易类型胶囊切换（`支出 / 收入 / 转账`）、点击金额/商户或「编辑」按钮展开内联编辑区（临时清除 `WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE` 呼起系统输入法，校验 `amount > 0` 后应用）、多选标签芯片条，以及「完整记账」按钮——释放浮窗而不提前入账，并按包名定向拉起 `beecount://new?type=...&amount=...&note=...&category=...&account=...&to_account=...&tags=...` 直达预填的 `TransactionEditorPage`（含冷/热启动参数透传）。
+- **[已解决] 转账识别与标签双模持久化**：`ParsedTransaction`、`RegexTransactionParser`、AI 慢车道及 `AutoCaptureChannel` / `AutoCaptureRepository` / `NativeSqliteFallbackWriter` 已完整支持 `transfer`（含 `toAccountHint` -> `to_account_id`、`转账` 分类及跨币种防误绑守卫）与标签多选/自动提取（受 `smartBillingAutoTags` 门控，落库写入 `tags`、`transaction_tags` 并在开启云同步追踪时记录 `ledger_id = 0` 的 `tag` 变更）。
 
 ### 7.3 后台直写与在线 AI 兜底边界
 - **离线直写无 AI 与作者标记**：当 App 进程被杀或 Flutter 引擎未存活时，AI 慢车道不可用（自动退回本地正则 `RegexTransactionParser`）；且 `NativeSqliteFallbackWriter` 按 `Schema v37` 写入 `transactions` / `local_changes` 时不会填充共享账本作者字段（`created_by_user_id` / `last_edited_by_user_id`），需依赖后续云端同步回填。
@@ -200,6 +200,6 @@ Agent 在开发过程中每次自检必须核对以下四项：
 
 ### 7.5 后续完善优先项（Phase 6+ 建议）
 1. **实盘回归与 AI 调优**：在真机实测微信/支付宝/云闪付/银行真实消费与退款场景（含后台杀进程直写），补齐线上 LLM Key 实呼压测与正则词典补充。
-2. **悬浮窗交互补全**：增加金额/备注快捷编辑或“打开详情页完善”深链跳转，按需扩展转账（`transfer`）识别。
+2. ~~**悬浮窗交互补全**~~（7.2 已完成）：支持收支/转账类型切换、金额/备注原位编辑、标签多选自动关联与「完整记账」深链跳转完整编辑器。
 3. ~~**规则可扩展性**~~（7.1 已完成）：支持设置页自定义包名、关键词/正则规则、可选短信广播与 iOS 快捷指令入口。
 4. **发布与同步收敛**：按分发目标整理包名后缀与 `googlePlay` 入口门控；按需评估是否在原生直写层补齐共享账本作者标记。
