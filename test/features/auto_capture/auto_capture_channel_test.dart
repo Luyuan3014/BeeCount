@@ -502,6 +502,7 @@ void main() {
               'notification': false,
               'overlay': true,
               'battery': false,
+              'sms': true,
               'sdkInt': 36,
             };
           case 'openPermissionSetting':
@@ -511,6 +512,19 @@ void main() {
               'masterEnabled': false,
               'autoConfirmEnabled': false,
               'monitoredPackages': <String>['com.tencent.mm'],
+              'customRules': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 'pdd',
+                  'name': '拼多多',
+                  'packageName': 'com.xunmeng.pinduoduo',
+                  'channel': 'both',
+                  'keywords': <String>['付款成功'],
+                  'amountRegex': r'实付([0-9]+\.[0-9]+)',
+                  'merchantRegex': '',
+                  'accountHint': '微信',
+                  'enabled': true,
+                },
+              ],
             };
           case 'updateSettings':
             return true;
@@ -534,6 +548,7 @@ void main() {
     expect(perms.notification, isFalse);
     expect(perms.overlay, isTrue);
     expect(perms.battery, isFalse);
+    expect(perms.sms, isTrue);
     expect(perms.sdkInt, 36);
 
     expect(
@@ -546,6 +561,9 @@ void main() {
     expect(settings.masterEnabled, isFalse);
     expect(settings.autoConfirmEnabled, isFalse);
     expect(settings.monitoredPackages, equals(['com.tencent.mm']));
+    expect(settings.customRules, hasLength(1));
+    expect(settings.customRules.first.packageName, 'com.xunmeng.pinduoduo');
+    expect(settings.customRules.first.channel, CustomCaptureChannel.both);
 
     expect(
       await AutoCaptureChannel.updateSettings(
@@ -553,6 +571,8 @@ void main() {
       ),
       isTrue,
     );
+    final sentSettings = Map<String, dynamic>.from(recorded[3].arguments as Map);
+    expect((sentSettings['customRules'] as List), hasLength(1));
     expect(await AutoCaptureChannel.triggerSimulatedPayment(), isTrue);
 
     expect(
